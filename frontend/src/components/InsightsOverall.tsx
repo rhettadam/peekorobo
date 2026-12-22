@@ -285,8 +285,8 @@ export function InsightsOverall() {
 
       <Title order={3}>ACE Predictions</Title>
       <Text size="sm" c="dimmed" mt={-8}>
-        How well ACE win probabilities call match winners. Score MAE isn&apos;t available yet; we
-        only store win probs today, not predicted alliance scores.
+        How well ACE win probabilities call match winners. Predicted alliance scores are the sum of
+        each alliance&apos;s pre-match ACE.
       </Text>
 
       <SimpleGrid cols={{ base: 2, sm: 3, md: 5 }} spacing="sm">
@@ -352,7 +352,7 @@ export function InsightsOverall() {
       </SimpleGrid>
 
       <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
-        <ChartCard title="By confidence" subtitle="Stronger favorites should (and do) hit more often">
+        <ChartCard title="By win probability" subtitle="Stronger favorites should (and do) hit more often">
           <BarChart
             h={240}
             data={confBars}

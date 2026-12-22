@@ -11,7 +11,6 @@ class H2HTeamInfo(BaseModel):
     district_key: Optional[str] = None
     team_colors: Optional[Dict[str, Any]] = None
     ace: Optional[float] = None
-    raw: Optional[float] = None
     wins: Optional[int] = None
     losses: Optional[int] = None
     ties: Optional[int] = None

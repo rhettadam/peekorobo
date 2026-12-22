@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import {
   Card,
   Group,
-  SegmentedControl,
   Select,
   Stack,
   Text,
@@ -30,11 +29,9 @@ import { formatNumber } from "../lib/format";
 
 export type BubbleMetricKey =
   | "ace"
-  | "raw"
   | "auto"
   | "teleop"
   | "endgame"
-  | "confidence"
   | "wins"
   | "losses"
   | "winRate"
@@ -44,11 +41,9 @@ export interface BubbleTeam {
   teamNumber: number;
   nickname?: string;
   ace: number | null;
-  raw?: number | null;
   auto?: number | null;
   teleop?: number | null;
   endgame?: number | null;
-  confidence?: number | null;
   wins?: number | null;
   losses?: number | null;
   ties?: number | null;
@@ -59,11 +54,9 @@ export interface BubbleTeam {
 
 const METRIC_LABEL: Record<BubbleMetricKey, string> = {
   ace: "ACE",
-  raw: "RAW",
   auto: "Auto",
   teleop: "Teleop",
   endgame: "Endgame",
-  confidence: "Confidence",
   wins: "Wins",
   losses: "Losses",
   winRate: "Win rate",
@@ -72,11 +65,9 @@ const METRIC_LABEL: Record<BubbleMetricKey, string> = {
 
 const ALL_METRICS: BubbleMetricKey[] = [
   "ace",
-  "raw",
   "auto",
   "teleop",
   "endgame",
-  "confidence",
   "wins",
   "losses",
   "winRate",
@@ -86,7 +77,6 @@ const ALL_METRICS: BubbleMetricKey[] = [
 const PRESETS: Array<{ id: string; label: string; x: BubbleMetricKey; y: BubbleMetricKey }> = [
   { id: "phases", label: "Auto vs Teleop", x: "auto", y: "teleop" },
   { id: "end", label: "Teleop vs Endgame", x: "teleop", y: "endgame" },
-  { id: "ace-conf", label: "ACE vs Confidence", x: "confidence", y: "ace" },
   { id: "ace-rank", label: "ACE vs Rank", x: "ace", y: "rank" },
   { id: "wins", label: "ACE vs Wins", x: "wins", y: "ace" },
 ];
@@ -104,16 +94,12 @@ function metricValue(t: BubbleTeam, key: BubbleMetricKey): number | null {
   switch (key) {
     case "ace":
       return t.ace;
-    case "raw":
-      return t.raw ?? null;
     case "auto":
       return t.auto ?? null;
     case "teleop":
       return t.teleop ?? null;
     case "endgame":
       return t.endgame ?? null;
-    case "confidence":
-      return t.confidence ?? null;
     case "wins":
       return t.wins ?? null;
     case "losses":
@@ -134,7 +120,6 @@ function metricValue(t: BubbleTeam, key: BubbleMetricKey): number | null {
 
 function decimalsFor(key: BubbleMetricKey): number {
   if (key === "wins" || key === "losses" || key === "rank") return 0;
-  if (key === "confidence") return 2;
   if (key === "winRate") return 1;
   return 1;
 }
@@ -175,7 +160,6 @@ export function TeamBubbleChart({
   const [yAxis, setYAxis] = useState<BubbleMetricKey>(
     available.includes(defaultY) ? defaultY : available[1] ?? available[0],
   );
-  const [sizeMode, setSizeMode] = useState<"uniform" | "confidence">("uniform");
 
   const labelFor = (k: BubbleMetricKey) =>
     k === "rank" && rankLabel ? rankLabel : METRIC_LABEL[k];
@@ -215,14 +199,10 @@ export function TeamBubbleChart({
       const y = metricValue(t, yAxis);
       if (x === null || y === null) continue;
       const color = aceColor(t.ace, thresholds) ?? "#616161";
-      const z =
-        sizeMode === "confidence" && typeof t.confidence === "number"
-          ? Math.max(0.15, Math.min(1, t.confidence))
-          : 0.55;
       raw.push({
         x,
         y,
-        z,
+        z: 0.55,
         teamNumber: t.teamNumber,
         color,
         highlighted: highlightSet.has(t.teamNumber),
@@ -242,18 +222,14 @@ export function TeamBubbleChart({
       medX: median(xs),
       medY: median(ys),
     };
-  }, [teams, xAxis, yAxis, sizeMode, thresholds, highlightSet, teamByNumber]);
+  }, [teams, xAxis, yAxis, thresholds, highlightSet, teamByNumber]);
 
   const zRange: [number, number] =
-    sizeMode === "confidence"
-      ? teams.length > 400
-        ? [28, 120]
-        : [50, 180]
-      : teams.length > 400
-        ? [36, 36]
-        : teams.length > 80
-          ? [64, 64]
-          : [90, 90];
+    teams.length > 400
+      ? [36, 36]
+      : teams.length > 80
+        ? [64, 64]
+        : [90, 90];
 
   const grid = isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)";
   const tick = isDark ? "#c1c2c5" : "#495057";
@@ -280,20 +256,6 @@ export function TeamBubbleChart({
           allowDeselect={false}
           w={150}
         />
-        <Stack gap={4}>
-          <Text size="sm" fw={500}>
-            Dot size
-          </Text>
-          <SegmentedControl
-            size="xs"
-            value={sizeMode}
-            onChange={(v) => setSizeMode(v as "uniform" | "confidence")}
-            data={[
-              { value: "uniform", label: "Uniform" },
-              { value: "confidence", label: "By confidence" },
-            ]}
-          />
-        </Stack>
         <Text size="xs" c="dimmed" pb={8}>
           {points.length.toLocaleString()} teams · color is ACE percentile
         </Text>
@@ -443,11 +405,6 @@ export function TeamBubbleChart({
                           </Text>
                           <RecordCell wins={t.wins} losses={t.losses} ties={t.ties} />
                         </Group>
-                      ) : null}
-                      {t.confidence != null ? (
-                        <Text size="xs" c="dimmed">
-                          Confidence {formatNumber(t.confidence, 2)}
-                        </Text>
                       ) : null}
                       {t.seasonAce != null ? (
                         <Text size="xs" c="dimmed">

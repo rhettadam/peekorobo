@@ -384,9 +384,9 @@ function FavoriteTeamInsightCard({
           </Group>
 
           <Group gap={6}>
-            <StatPill metric="auto" value={perf.auto_raw} size="sm" />
-            <StatPill metric="teleop" value={perf.teleop_raw} size="sm" />
-            <StatPill metric="endgame" value={perf.endgame_raw} size="sm" />
+            <StatPill metric="auto" value={perf.auto} size="sm" />
+            <StatPill metric="teleop" value={perf.teleop} size="sm" />
+            <StatPill metric="endgame" value={perf.endgame} size="sm" />
           </Group>
 
           {recentEvents.length > 0 ? (

@@ -14,6 +14,7 @@ peekorobo-api/.venv/
 # Local ACE bake-off / recompute scratch
 data/tmp_eval/
 data/.tune_cache/
+research/cache/
 
 # Mapbox geocode cache (query -> lat/lng)
 data/geo/geo_cache.json

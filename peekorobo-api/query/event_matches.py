@@ -5,8 +5,6 @@ class PreMatchTeamCompact(BaseModel):
     a: float
     t: float
     e: float
-    r: float
-    c: float
     ace: float
 
 class EventMatchesRequest(BaseModel):
@@ -30,9 +28,18 @@ class MatchResponse(BaseModel):
     red_predicted_score : Optional[float] = None
     blue_predicted_score : Optional[float] = None
     pre_match_teams : Optional[Dict[str, PreMatchTeamCompact]] = None
+    # Qualification matches, 2016+: probability of each bonus RP (order of EventMatchResponse.rp_names)
+    red_rp_probs : Optional[List[float]] = None
+    blue_rp_probs : Optional[List[float]] = None
+    # Expected ranking points: win RP x win probability + bonus RP probabilities
+    red_expected_rp : Optional[float] = None
+    blue_expected_rp : Optional[float] = None
+    dq_teams : List[int] = []
+    surrogate_teams : List[int] = []
 
 class EventMatchResponse(BaseModel):
     event_key : str
+    rp_names : List[str] = []
     matches : List[MatchResponse]
 
 class TeamMatchRating(BaseModel):
@@ -46,8 +53,6 @@ class TeamMatchRating(BaseModel):
     a: Optional[float] = None
     t: Optional[float] = None
     e: Optional[float] = None
-    r: Optional[float] = None
-    c: Optional[float] = None
     ace: Optional[float] = None
 
 class TeamMatchRatingsResponse(BaseModel):

@@ -18,8 +18,6 @@ export interface PreMatchTeamDisplay {
   auto: number | null;
   teleop: number | null;
   endgame: number | null;
-  raw: number | null;
-  confidence: number | null;
 }
 
 export type PreMatchTeamRatings = Record<string, PreMatchTeamRating>;
@@ -192,8 +190,6 @@ function compactToDisplay(compact: PreMatchTeamCompact): Omit<PreMatchTeamDispla
     auto: compact.a,
     teleop: compact.t,
     endgame: compact.e,
-    raw: compact.r,
-    confidence: compact.c,
   };
 }
 
@@ -203,11 +199,9 @@ function fromSeasonPerf(perf: TeamPerfInfo | undefined): Omit<PreMatchTeamDispla
   if (ace === null) return null;
   return {
     ace,
-    auto: typeof perf.auto_raw === "number" ? perf.auto_raw : null,
-    teleop: typeof perf.teleop_raw === "number" ? perf.teleop_raw : null,
-    endgame: typeof perf.endgame_raw === "number" ? perf.endgame_raw : null,
-    raw: typeof perf.raw === "number" ? perf.raw : null,
-    confidence: typeof perf.confidence === "number" ? perf.confidence : null,
+    auto: typeof perf.auto === "number" ? perf.auto : null,
+    teleop: typeof perf.teleop === "number" ? perf.teleop : null,
+    endgame: typeof perf.endgame === "number" ? perf.endgame : null,
   };
 }
 
@@ -215,11 +209,9 @@ function fromEventPerf(ep: EventPerfEntry | null): Omit<PreMatchTeamDisplay, "so
   if (!ep || typeof ep.ace !== "number") return null;
   return {
     ace: ep.ace,
-    auto: typeof ep.auto_raw === "number" ? ep.auto_raw : null,
-    teleop: typeof ep.teleop_raw === "number" ? ep.teleop_raw : null,
-    endgame: typeof ep.endgame_raw === "number" ? ep.endgame_raw : null,
-    raw: typeof ep.raw === "number" ? ep.raw : null,
-    confidence: typeof ep.confidence === "number" ? ep.confidence : null,
+    auto: typeof ep.auto === "number" ? ep.auto : null,
+    teleop: typeof ep.teleop === "number" ? ep.teleop : null,
+    endgame: typeof ep.endgame === "number" ? ep.endgame : null,
   };
 }
 
@@ -232,14 +224,8 @@ function isZeroDisplay(d: Omit<PreMatchTeamDisplay, "source">): boolean {
     numOrZero(d.auto) === 0 &&
     numOrZero(d.teleop) === 0 &&
     numOrZero(d.endgame) === 0 &&
-    numOrZero(d.raw) === 0 &&
-    numOrZero(d.confidence) === 0 &&
     numOrZero(d.ace) === 0
   );
-}
-
-function phasesMissing(d: Omit<PreMatchTeamDisplay, "source">): boolean {
-  return numOrZero(d.auto) === 0 && numOrZero(d.teleop) === 0 && numOrZero(d.endgame) === 0;
 }
 
 const UNRATED_DISPLAY: Omit<PreMatchTeamDisplay, "source"> = {
@@ -247,8 +233,6 @@ const UNRATED_DISPLAY: Omit<PreMatchTeamDisplay, "source"> = {
   auto: 0,
   teleop: 0,
   endgame: 0,
-  raw: 0,
-  confidence: 0,
 };
 
 function fillFromSource(
@@ -280,7 +264,7 @@ export interface PreMatchEnrichment {
   eventsByKey: Map<string, { start_date: string }>;
 }
 
-/** Walk-forward snapshots for in-event / prior-event. Prior-season and unrated ignore stored junk. */
+/** Prefer the walk's stored pre-match snapshot. Fall back only when that snapshot is missing. */
 export function mergePreMatchDisplays(
   stored: Record<string, PreMatchTeamCompact> | null | undefined,
   sources: PreMatchTeamRatings | null,
@@ -295,31 +279,20 @@ export function mergePreMatchDisplays(
     const compact = stored?.[key];
     const storedDisplay = compact ? compactToDisplay(compact) : null;
 
-    if (inferred === "unrated") {
+    if (storedDisplay && !isZeroDisplay(storedDisplay)) {
+      out[key] = { source: inferred ?? "in_event", ...storedDisplay };
+      continue;
+    }
+
+    if (inferred === "unrated" || !inferred) {
       out[key] = { source: "unrated", ...UNRATED_DISPLAY };
       continue;
     }
 
-    if (inferred === "prior_season") {
-      const filled = enrichment ? fillFromSource("prior_season", team, enrichment) : null;
-      out[key] = filled
-        ? { source: "prior_season", ...filled }
-        : { source: "prior_season", ...(storedDisplay && !isZeroDisplay(storedDisplay) ? storedDisplay : UNRATED_DISPLAY) };
-      continue;
-    }
-
-    let base = storedDisplay && !isZeroDisplay(storedDisplay) ? storedDisplay : null;
-    if ((!base || phasesMissing(base)) && enrichment && inferred) {
-      const filled = fillFromSource(inferred, team, enrichment);
-      if (filled) base = filled;
-    }
-
-    const source: PreMatchRatingSource = inferred ?? (base ? "in_event" : "unrated");
-    if (!base || source === "unrated") {
-      out[key] = { source: "unrated", ...UNRATED_DISPLAY };
-    } else {
-      out[key] = { source, ...base };
-    }
+    const filled = enrichment ? fillFromSource(inferred, team, enrichment) : null;
+    out[key] = filled
+      ? { source: inferred, ...filled }
+      : { source: inferred, ...UNRATED_DISPLAY };
   }
   return out;
 }
@@ -363,7 +336,7 @@ export function meanPreMatchField(
 /** Collect numeric values across matches' stored pre_match_teams for percentile coloring. */
 export function collectEventPreMatchValues(
   matches: MatchResponse[],
-  field: "a" | "t" | "e" | "r" | "c" | "ace",
+  field: "a" | "t" | "e" | "ace",
 ): Array<number | null> {
   const out: Array<number | null> = [];
   for (const m of matches) {

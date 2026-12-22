@@ -59,12 +59,10 @@ def get_event_perfs(db: Session, event_key: str) -> EventPerfsResponse:
                 EventPerfInfo(
                     team_number=row.team_number,
                     event_key=event_key,
-                    raw=obj.get("raw"),
                     ace=obj.get("ace"),
-                    confidence=obj.get("confidence"),
-                    auto_raw=obj.get("auto_raw"),
-                    teleop_raw=obj.get("teleop_raw"),
-                    endgame_raw=obj.get("endgame_raw"),
+                    auto=obj.get("auto"),
+                    teleop=obj.get("teleop"),
+                    endgame=obj.get("endgame"),
                 )
             )
             break
@@ -108,11 +106,9 @@ def get_event_perf(db: Session, event_key: str, team_number: int) -> Optional[Ev
         return EventPerfInfo(
             team_number=team_number,
             event_key=event_key,
-            raw=obj.get("raw"),
             ace=obj.get("ace"),
-            confidence=obj.get("confidence"),
-            auto_raw=obj.get("auto_raw"),
-            teleop_raw=obj.get("teleop_raw"),
-            endgame_raw=obj.get("endgame_raw"),
+            auto=obj.get("auto"),
+            teleop=obj.get("teleop"),
+            endgame=obj.get("endgame"),
         )
     return None

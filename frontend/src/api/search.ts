@@ -35,11 +35,9 @@ export async function loadSearchIndex(): Promise<SearchIndex> {
 interface StaticLeaderboardRow {
   team_number: number;
   ace: number | null;
-  raw: number | null;
-  confidence: number | null;
-  auto_raw: number | null;
-  teleop_raw: number | null;
-  endgame_raw: number | null;
+  auto: number | null;
+  teleop: number | null;
+  endgame: number | null;
   wins: number | null;
   losses: number | null;
   ties: number | null;
@@ -80,12 +78,10 @@ export async function loadStaticLeaderboard(year: number): Promise<TeamPerfRespo
       team_perfs: [
         {
           year: data.year,
-          raw: r.raw,
           ace: r.ace,
-          confidence: r.confidence,
-          auto_raw: r.auto_raw,
-          teleop_raw: r.teleop_raw,
-          endgame_raw: r.endgame_raw,
+          auto: r.auto,
+          teleop: r.teleop,
+          endgame: r.endgame,
           wins: r.wins,
           losses: r.losses,
           ties: r.ties,

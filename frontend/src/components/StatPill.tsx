@@ -10,12 +10,11 @@ interface StatPillProps {
 }
 
 /**
- * Colored "Label: value" pill for a component metric (Auto/Teleop/Endgame/RAW/
- * Confidence/ACE), matching the Peekorobo team-page styling.
+ * Colored "Label: value" pill for a component metric (Auto/Teleop/Endgame/ACE).
  */
 export function StatPill({ metric, value, decimals, size = "lg" }: StatPillProps) {
   const style = METRIC_STYLES[metric];
-  const dp = decimals ?? (metric === "confidence" ? 2 : 1);
+  const dp = decimals ?? 1;
   return (
     <Badge
       size={size}

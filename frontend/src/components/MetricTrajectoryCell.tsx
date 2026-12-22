@@ -221,8 +221,8 @@ function HeatStrip({
   );
 }
 
-function metricDecimals(metric: MetricKey): number {
-  return metric === "confidence" ? 2 : 1;
+function metricDecimals(_metric: MetricKey): number {
+  return 1;
 }
 
 function tooltipBody(trajectory: TeamTrajectory, metric: MetricKey): ReactNode {

@@ -4,7 +4,7 @@
 
 Data-driven scouting and analysis for the [FIRST Robotics Competition](https://www.firstinspires.org/robotics/frc). Peekorobo aggregates The Blue Alliance data, computes **ACE** (Adjusted Contribution Estimate) ratings, and serves teams, events, matches, maps, insights, and more.
 
-**Live:** [peekorobo.pages.dev](https://www.peekorobo.com/) · **API:** [peekorobo-api.onrender.com](https://peekorobo-db-bec52087b7e6.herokuapp.com/docs)
+**Live:** [peekorobo.com](https://www.peekorobo.com/) · **API:** [API docs](https://peekorobo-db-bec52087b7e6.herokuapp.com/docs)
 
 ---
 
@@ -127,105 +127,106 @@ Register / login (JWT), profile page with avatar gallery, favorites, follows, AP
 
 ## ACE algorithm
 
-**ACE** (Adjusted Contribution Estimate) is Peekorobo's contribution rating:
+**ACE** is Peekorobo's contribution rating. A team's ACE is the sum of three phase ratings:
 
 $$
-\mathrm{ACE} = \mathrm{RAW} \times \mathrm{confidence}
+\mathrm{ACE} = \mathrm{auto} + \mathrm{teleop} + \mathrm{endgame}
 $$
 
-RAW estimates how many points a team contributes. Confidence scales that by how trustworthy the estimate is.
+There is no raw rating and no confidence multiplier.
 
-### Phase totals
+### Phase scores
 
-Each alliance score is split into auto, teleop, and endgame from TBA `score_breakdown`:
+Each alliance score is split into auto, teleop, and endgame from TBA `score_breakdown`. Fouls and adjustments are removed first. Teleop is whatever remains after auto and the year's endgame points, so the three phases add back to the no-foul score.
 
-$$
-S_{\mathrm{auto}} = \mathrm{autoPoints},\quad
-S_{\mathrm{end}} = \text{(year-specific endgame)},\quad
-S_{\mathrm{teleop}} = \mathrm{totalPoints} - S_{\mathrm{auto}} - S_{\mathrm{end}}
-$$
+Auto and endgame also track the points a robot earned on its own: auto leave or mobility, and the climb, park, or tower. Everything else stays shared across the alliance.
 
-so $S_{\mathrm{auto}} + S_{\mathrm{teleop}} + S_{\mathrm{end}} = \mathrm{totalPoints}$. Fouls and adjustments are absorbed into teleop. Phases are floored at zero.
+### Season walk
 
-### Residual attribution
+Matches are walked in season order. Before each match the model stores every robot's auto, teleop, and endgame. After a played match those ratings move toward the observed phase scores. The learning rate is higher early in a team's season and lower later. Playoff matches count for less than qualification matches.
 
-Within an event, played matches are walked in time order. For a shared phase with alliance total $S$ and $n$ robots, team $i$ with partners $j,k$ gets observation
+A team with no matches yet is seeded from up to three prior seasons, normalized by that season's scoring. The first season a team appears, it starts below the field average.
 
-$$
-\mathrm{obs}_i = S - r_j - r_k
-$$
+Predicted alliance score is the sum of the six robots' ACE. Win probability comes from the same walk: the ACE gap, scaled by how uncertain the six ratings are and by a small win-skill term learned from results. The season rating is the rating after the team's last played match. Event ratings are the same numbers at the end of each event. Ranks use season ACE.
 
-(cold partners use equal share $S/n$). A light shrink blends toward equal share:
-
-$$
-\mathrm{obs}_i \leftarrow (1-\alpha)\,\mathrm{obs}_i + \alpha\,\frac{S}{n},\quad \alpha \approx 0.05
-$$
-
-then $\mathrm{obs}_i = \max(0, \mathrm{obs}_i)$. Per-robot endgame (climb/dock) uses the TBA value directly.
-
-Phase RAW updates with an exponential moving average. The first observation sets $r = \mathrm{obs}$; afterward
-
-$$
-r \leftarrow r + K(\mathrm{obs} - r),\quad K = K_0 \cdot w_{\mathrm{early}}
-$$
-
-with $K_0 \approx 0.4$ and $w_{\mathrm{early}}$ ramping from ~0.75 to 1 over the first few matches. Qual and playoff matches use the same $K$.
-
-Predicted alliance score is the sum of the three teams' RAW. Events run in season order; each team's final phase RAW seeds the next event as a prior so later events do not cold-start at zero.
-
-**Event RAW** is auto + teleop + endgame after the event. **Event ACE** = event RAW × event confidence.
-
-### Confidence
-
-Event confidence is a weighted mix of five components, then scaled linearly toward a ceiling $\approx 0.88$:
-
-| Component | Weight | Meaning |
-|-----------|--------|---------|
-| Consistency | 0.35 | Stability of the smoothed (post-EMA) RAW path |
-| Dominance | 0.35 | Attributed points vs fair share of alliance score |
-| Record | 0.10 | Win rate mapped into $[0.5, 1]$ |
-| Veteran | 0.10 | Years of FRC experience |
-| Events | 0.10 | Boost from events played this season |
-
-### Season aggregate
-
-Across a team's events, drop empty / zero-RAW events and weight each by chronological weight × match count (early season discounted, late season emphasized):
-
-$$
-\mathrm{RAW}_{\mathrm{season}} = \frac{\sum_e w_e\,\mathrm{RAW}_e}{\sum_e w_e},\quad
-\mathrm{conf}_{\mathrm{season}} = \frac{\sum_e w_e\,\mathrm{conf}_e}{\sum_e w_e}
-$$
-
-$$
-\mathrm{ACE}_{\mathrm{season}} = \mathrm{RAW}_{\mathrm{season}} \times \mathrm{conf}_{\mathrm{season}}
-$$
-
-W/L/T sum across events. Ranks use season ACE. Unplayed matches get win probabilities from a logistic on ACE (or RAW) differentials.
+**Ranking points (2016+):** each team has a share of every bonus RP's probability. An alliance's chance of earning an RP is the season's base rate plus its three teams' deviations from it. After each qualification match, every team on the alliance moves part of the way toward the result (more for a team's first matches). A team starts from its pre-match ACE relative to the field. Expected RP for a match is the win RP times the win probability plus the bonus RP probabilities.
 
 ---
 
 ## Architecture & stack
 
 ```
-The Blue Alliance
+The Blue Alliance (ETag-gated probes)
       |
       v
-GitHub Actions  --ACE pipeline-->  Neon Postgres
-      |                                    |
-      | static JSON + assets               |
-      v                                    v
-Cloudflare Pages <---- React SPA ---- FastAPI (Render)
-   (SPA + /data + /assets)              (JSON API)
+GitHub Actions: python -m pipeline  ---->  Postgres (Heroku)
+      |                                        |
+      | static JSON + assets (export job)      |
+      v                                        v
+Cloudflare Pages <------ React SPA ------ FastAPI (Heroku)
+   (SPA + /data + /assets)                 (JSON API)
 ```
 
 | Layer | Tech | Host |
 |-------|------|------|
 | Frontend | Vite, React, TypeScript, Mantine, TanStack Query, MapLibre | Cloudflare Pages |
-| API | FastAPI, SQLAlchemy, JWT auth | Render |
-| Database | Postgres | Neon |
-| Pipeline | Python (`data/run.py`, rankings, awards, generators) | GitHub Actions |
+| API | FastAPI, SQLAlchemy, JWT auth | Heroku |
+| Database | Postgres 17 | Heroku Postgres |
+| Pipeline | Python package `pipeline/` | GitHub Actions |
 
-**Caching:** Public API GETs send `Cache-Control` (~5 min fresh, ~10 min SWR). Auth/favorites are `no-store`. Search indexes and leaderboard snapshots are static files on Pages, regenerated by the full pipeline. The SPA also caches with TanStack Query.
+**Caching:** Public API GETs send `Cache-Control` (~5 min fresh, ~10 min SWR). Auth/favorites are `no-store`. Search indexes and leaderboard snapshots are static files on Pages, regenerated by the export job. The SPA also caches with TanStack Query.
+
+### Data pipeline
+
+The database is the source of truth; TBA is only asked what changed. Every request sends the stored ETag, so an unchanged resource costs a `304`. How often each event is probed depends on where it is in its life cycle:
+
+| Event phase | Probed |
+|-------------|--------|
+| Live (start − 1 day … end + 1 day) | matches every 1 min, rankings 2 min, alliances 5 min, awards 10 min, roster 30 min |
+| Within a week | roster + schedule every 3 h |
+| Within 45 days / later | roster every 12 h / 24 h |
+| Finished ≤ 14 days ago | late corrections every 3–24 h |
+| Older | never (use `backfill`) |
+
+Only seasons whose matches or rosters changed are recomputed. A changed season is walked in full, because each match updates the ratings the next match uses. Results are diffed against what is stored and only changed rows are written. If last season's final ratings change, the next season is re-seeded automatically. TBA errors or empty payloads never delete stored data.
+
+| Package | Responsibility |
+|---------|----------------|
+| `pipeline/tba` | API client: ETags, key rotation, retries |
+| `pipeline/ingest` | One module per TBA resource (events, teams, matches, rankings, alliances, awards, districts) |
+| `pipeline/model/rating.py` | Auto / teleop / endgame season walk. ACE is the sum of the three |
+| `pipeline/model/rp.py` | Bonus ranking-point probabilities: per-team share of each RP, updated match by match, seeded from ACE |
+| `pipeline/compute` | Load a season from the database, run the model, ranks, predictions, diff-write |
+| `pipeline/scheduler` | What is due (`plan.py`), tick / loop / backfill (`runner.py`) |
+| `pipeline/db` | Connection, bulk upserts, SQL migrations |
+
+**Schema (kept small for the 1 GB plan):** each fact is stored once. `event_teams` is only the roster (`event_key`, `team_number`); names and locations live in `teams`. `event_matches` keeps TBA's score breakdown as JSON plus the pipeline's prediction: `red_win_prob` (blue is `1 − red`) and `pre_match`, a `REAL[]` with three values per team slot in `red_teams`-then-`blue_teams` order (auto, teleop, endgame). The API derives ACE (the sum of the three) and predicted scores (sum of an alliance's ACE) from it. `team_epas` stores `ace`, `auto`, `teleop`, and `endgame`. A team's matches are found through `event_teams` (indexed on `team_number`), so `event_matches` needs no team index. `dq_teams` and `surrogate_teams` list disqualified and surrogate teams per match (NULL when none). `rp_pred` holds, for qualification matches from 2016 on, the probability of each bonus ranking point (red's, then blue's). Alliances are a JSON column on `events`. `tba_etags` holds each TBA path's ETag (`etag`, `fetched_at` when it last changed) and when it was last probed (`checked_at`), which is all the scheduler needs.
+
+```
+python -m pipeline migrate                  # apply pipeline/db/migrations/*.sql
+python -m pipeline tick                     # one pass: probe what is due, ingest, recompute
+python -m pipeline run --max-minutes 330    # keep ticking while any event is live (cron entry point)
+python -m pipeline backfill 2019-2026 [--resources matches,rankings] [--no-etag]
+python -m pipeline recompute 2026 [--no-cascade]
+python -m pipeline status                   # database size, recent TBA checks and changes, live events
+python -m pipeline compact [TABLES...]      # VACUUM FULL table by table to return dead space
+```
+
+`.github/workflows/pipeline.yml` starts `run` every 5 minutes during the build season and championships (every 15 minutes in the offseason). With nothing live it exits in seconds. A Postgres advisory lock plus a concurrency group guarantee a single writer. A separate export job regenerates the leaderboard JSON and deploys the SPA.
+
+**Local development:** writes to a non-local database are refused unless `ACE_ALLOW_PROD_WRITE=1` (only set in Actions). Restore a copy of production into a local Postgres and pass `--local`:
+
+```
+# .env
+DATABASE_URL=postgres://...          # production (read-only locally)
+LOCAL_DATABASE_URL=postgresql://postgres@localhost:5432/peekorobo_dev
+TBA_API_KEYS=key1,key2
+
+pg_dump -Fc --no-owner --no-privileges --exclude-table-data=users --exclude-table-data=saved_items "$DATABASE_URL" > prod.dump
+pg_restore --no-owner --no-privileges -d peekorobo_dev prod.dump
+python -m pipeline --local migrate && python -m pipeline --local tick
+python -m pytest pipeline/tests
+```
 
 **Read model:** SPA uses public, rate-limited read endpoints. Developers can still use API keys for a dedicated rate-limit bucket (`/docs`, `/authorize`).
 

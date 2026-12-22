@@ -6,7 +6,7 @@ import { compareMatchesChronologically } from "./predictionSource";
 
 export type PreMatchMetricField = keyof Pick<
   PreMatchTeamCompact,
-  "a" | "t" | "e" | "r" | "c" | "ace"
+  "a" | "t" | "e" | "ace"
 >;
 
 export function preMatchFieldForMetric(metric: MetricKey): PreMatchMetricField {
@@ -17,10 +17,6 @@ export function preMatchFieldForMetric(metric: MetricKey): PreMatchMetricField {
       return "t";
     case "endgame":
       return "e";
-    case "raw":
-      return "r";
-    case "confidence":
-      return "c";
     default:
       return "ace";
   }

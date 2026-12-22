@@ -31,7 +31,6 @@ interface PoolTeam {
   teamNumber: number;
   nickname: string;
   ace: number;
-  raw: number | null;
   wins: number | null;
   losses: number | null;
   ties: number | null;
@@ -240,7 +239,6 @@ export function HigherLower() {
         teamNumber: tp.team_number,
         nickname: index?.teams[String(tp.team_number)]?.nickname ?? "",
         ace,
-        raw: p?.raw ?? null,
         wins: p?.wins ?? null,
         losses: p?.losses ?? null,
         ties: p?.ties ?? null,

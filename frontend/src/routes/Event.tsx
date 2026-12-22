@@ -31,7 +31,7 @@ import { TeamName } from "../components/TeamName";
 import { TeamAvatar } from "../components/TeamAvatar";
 import { FavoriteWithCount } from "../components/FavoriteWithCount";
 import { EventExternalLinks, WebcastButton } from "../components/WebcastControl";
-import { MetricCell, ConfidenceCell } from "../components/MetricCell";
+import { MetricCell } from "../components/MetricCell";
 import { AceLegend } from "../components/AceLegend";
 import {
   MetricTrajectoryCell,
@@ -47,7 +47,7 @@ import type {
 } from "../types/api";
 import { gameLogo } from "../lib/assets";
 import { gameLogoBannerStyle, useGameLogoColors } from "../lib/gameLogoColors";
-import { computePercentiles, median, type PercentileThresholds } from "../lib/epa";
+import { computePercentiles, type PercentileThresholds } from "../lib/epa";
 import {
   buildAllTeamTrajectories,
   preMatchFieldForMetric,
@@ -593,12 +593,10 @@ export function Event() {
       map.set(r.team_number, {
         team_number: r.team_number,
         event_key: eventKey,
-        raw: p.raw,
         ace: p.ace,
-        confidence: p.confidence,
-        auto_raw: p.auto_raw,
-        teleop_raw: p.teleop_raw,
-        endgame_raw: p.endgame_raw,
+        auto: p.auto,
+        teleop: p.teleop,
+        endgame: p.endgame,
       });
     }
     return map;
@@ -609,15 +607,11 @@ export function Event() {
     const rows = (seasonQuery.data ?? []).map((r) => r.team_perfs[0]).filter(Boolean);
     return {
       ace: computePercentiles(rows.map((r) => r.ace)),
-      auto: computePercentiles(rows.map((r) => r.auto_raw)),
-      teleop: computePercentiles(rows.map((r) => r.teleop_raw)),
-      endgame: computePercentiles(rows.map((r) => r.endgame_raw)),
+      auto: computePercentiles(rows.map((r) => r.auto)),
+      teleop: computePercentiles(rows.map((r) => r.teleop)),
+      endgame: computePercentiles(rows.map((r) => r.endgame)),
     };
   }, [seasonQuery.data]);
-  const seasonConfMedian = useMemo(
-    () => median((seasonQuery.data ?? []).map((r) => r.team_perfs[0]?.confidence ?? null)),
-    [seasonQuery.data],
-  );
 
   const seasonRankByTeam = useMemo(() => {
     const map = new Map<number, { rank: number | null; count: number | null }>();
@@ -661,15 +655,11 @@ export function Event() {
     const perfs = perfsQuery.data?.perfs ?? [];
     return {
       ace: computePercentiles(perfs.map((p) => p.ace)),
-      auto: computePercentiles(perfs.map((p) => p.auto_raw)),
-      teleop: computePercentiles(perfs.map((p) => p.teleop_raw)),
-      endgame: computePercentiles(perfs.map((p) => p.endgame_raw)),
+      auto: computePercentiles(perfs.map((p) => p.auto)),
+      teleop: computePercentiles(perfs.map((p) => p.teleop)),
+      endgame: computePercentiles(perfs.map((p) => p.endgame)),
     };
   }, [perfsQuery.data]);
-  const confMedian = useMemo(
-    () => median((perfsQuery.data?.perfs ?? []).map((p) => p.confidence)),
-    [perfsQuery.data],
-  );
 
   // Strength of Schedule (client-side): mean of a team's own-alliance predicted
   // win probability across qualification matches (mirrors the Dash SoS tab).
@@ -713,12 +703,10 @@ export function Event() {
         hardest,
         easiest,
         count: tms.length,
-        raw: perf?.raw ?? null,
-        confidence: perf?.confidence ?? null,
         ace: perf?.ace ?? null,
-        auto_raw: perf?.auto_raw ?? null,
-        teleop_raw: perf?.teleop_raw ?? null,
-        endgame_raw: perf?.endgame_raw ?? null,
+        auto: perf?.auto ?? null,
+        teleop: perf?.teleop ?? null,
+        endgame: perf?.endgame ?? null,
       };
     });
     return rows.filter((r) => r.sos !== null).sort((a, b) => (b.sos ?? 0) - (a.sos ?? 0));
@@ -794,11 +782,9 @@ export function Event() {
           teamNumber: r.team_number,
           nickname: r.nickname || nicknameOf(r.team_number),
           ace: src?.ace ?? null,
-          raw: src?.raw ?? null,
-          auto: src?.auto_raw ?? null,
-          teleop: src?.teleop_raw ?? null,
-          endgame: src?.endgame_raw ?? null,
-          confidence: src?.confidence ?? null,
+          auto: src?.auto ?? null,
+          teleop: src?.teleop ?? null,
+          endgame: src?.endgame ?? null,
           rank:
             bubbleMode === "season"
               ? seasonRankByTeam.get(r.team_number)?.rank ?? null
@@ -831,7 +817,6 @@ export function Event() {
   }, [metricsMode, sortedPerfs, teamsQuery.data, seasonPerfByTeam]);
 
   const activeThresholds = metricsMode === "season" ? seasonThresholds : metricThresholds;
-  const activeConfMedian = metricsMode === "season" ? seasonConfMedian : confMedian;
 
   const trajectoryThresholds = useMemo(() => {
     const matches = matchesQuery.data?.matches ?? [];
@@ -915,20 +900,6 @@ export function Event() {
       },
       ...(metricsMode === "season" ? [globalRankCol] : []),
       {
-        key: "raw",
-        header: "RAW",
-        width: 80,
-        sortValue: (r) => r.raw,
-        render: (r) => formatNumber(r.raw),
-      },
-      {
-        key: "confidence",
-        header: "Confidence",
-        width: 110,
-        sortValue: (r) => r.confidence,
-        render: (r) => <ConfidenceCell value={r.confidence} median={activeConfMedian} />,
-      },
-      {
         key: "ace",
         header: metricsMode === "season" ? "Season ACE" : "Event ACE",
         width: 90,
@@ -940,27 +911,27 @@ export function Event() {
         key: "auto",
         header: "Auto",
         width: 80,
-        sortValue: (r) => r.auto_raw,
-        render: (r) => <MetricCell value={r.auto_raw} thresholds={activeThresholds.auto} />,
+        sortValue: (r) => r.auto,
+        render: (r) => <MetricCell value={r.auto} thresholds={activeThresholds.auto} />,
       },
       {
         key: "teleop",
         header: "Teleop",
         width: 80,
-        sortValue: (r) => r.teleop_raw,
-        render: (r) => <MetricCell value={r.teleop_raw} thresholds={activeThresholds.teleop} />,
+        sortValue: (r) => r.teleop,
+        render: (r) => <MetricCell value={r.teleop} thresholds={activeThresholds.teleop} />,
       },
       {
         key: "endgame",
         header: "Endgame",
         width: 90,
-        sortValue: (r) => r.endgame_raw,
-        render: (r) => <MetricCell value={r.endgame_raw} thresholds={activeThresholds.endgame} />,
+        sortValue: (r) => r.endgame,
+        render: (r) => <MetricCell value={r.endgame} thresholds={activeThresholds.endgame} />,
       },
     ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeThresholds, activeConfMedian, year, searchIdx, metricsMode, seasonRankByTeam, seasonPerfByTeam],
+    [activeThresholds, year, searchIdx, metricsMode, seasonRankByTeam, seasonPerfByTeam],
   );
 
   const matchMetricColumns = useMemo<Column<EventPerfInfo>[]>(
@@ -1027,7 +998,7 @@ export function Event() {
             extremum={trajectoryByTeam.get(r.team_number)?.best}
             eventKey={eventKey}
             thresholds={trajectoryThresholds}
-            decimals={trajectoryMetric === "confidence" ? 2 : 1}
+            decimals={1}
           />
         ),
       },
@@ -1045,7 +1016,7 @@ export function Event() {
             extremum={trajectoryByTeam.get(r.team_number)?.worst}
             eventKey={eventKey}
             thresholds={trajectoryThresholds}
-            decimals={trajectoryMetric === "confidence" ? 2 : 1}
+            decimals={1}
           />
         ),
       },
@@ -1062,7 +1033,7 @@ export function Event() {
         render: (r) => {
           const t = trajectoryByTeam.get(r.team_number);
           if (!t?.best || !t?.worst) return "—";
-          return formatNumber(t.best.value - t.worst.value, trajectoryMetric === "confidence" ? 2 : 1);
+          return formatNumber(t.best.value - t.worst.value, 1);
         },
       },
       {
@@ -1078,7 +1049,7 @@ export function Event() {
           return (
             <Text size="sm" fw={600} c={d > 0 ? "teal" : d < 0 ? "red" : undefined}>
               {prefix}
-              {formatNumber(d, trajectoryMetric === "confidence" ? 2 : 1)}
+              {formatNumber(d, 1)}
             </Text>
           );
         },
@@ -1096,7 +1067,7 @@ export function Event() {
           return (
             <Text size="sm" c={m > 0 ? "teal" : m < 0 ? "red" : "dimmed"}>
               {prefix}
-              {formatNumber(m, trajectoryMetric === "confidence" ? 2 : 1)}
+              {formatNumber(m, 1)}
             </Text>
           );
         },
@@ -1135,8 +1106,6 @@ export function Event() {
       };
       const thresholdsFor = (fallback: boolean) =>
         isSeason || fallback ? seasonThresholds : metricThresholds;
-      const confMedFor = (fallback: boolean) =>
-        isSeason || fallback ? seasonConfMedian : confMedian;
 
       const cols: Column<EventTeamRow>[] = [
         {
@@ -1194,25 +1163,6 @@ export function Event() {
           render: (r) => locationString(r.city, r.state_prov, r.country),
         },
         {
-          key: "raw",
-          header: "RAW",
-          width: 80,
-          sortValue: (r) => resolve(r).src?.raw ?? null,
-          render: (r) => formatNumber(resolve(r).src?.raw),
-        },
-        {
-          key: "confidence",
-          header: "Confidence",
-          width: 110,
-          sortValue: (r) => resolve(r).src?.confidence ?? null,
-          render: (r) => {
-            const { src, fallback } = resolve(r);
-            return (
-              <ConfidenceCell value={src?.confidence ?? null} median={confMedFor(fallback)} />
-            );
-          },
-        },
-        {
           key: "ace",
           header: isSeason ? "Season ACE" : "Event ACE",
           width: 110,
@@ -1235,11 +1185,11 @@ export function Event() {
           key: "auto",
           header: "Auto",
           width: 80,
-          sortValue: (r) => resolve(r).src?.auto_raw ?? null,
+          sortValue: (r) => resolve(r).src?.auto ?? null,
           render: (r) => {
             const { src, fallback } = resolve(r);
             return (
-              <MetricCell value={src?.auto_raw ?? null} thresholds={thresholdsFor(fallback).auto} />
+              <MetricCell value={src?.auto ?? null} thresholds={thresholdsFor(fallback).auto} />
             );
           },
         },
@@ -1247,12 +1197,12 @@ export function Event() {
           key: "teleop",
           header: "Teleop",
           width: 80,
-          sortValue: (r) => resolve(r).src?.teleop_raw ?? null,
+          sortValue: (r) => resolve(r).src?.teleop ?? null,
           render: (r) => {
             const { src, fallback } = resolve(r);
             return (
               <MetricCell
-                value={src?.teleop_raw ?? null}
+                value={src?.teleop ?? null}
                 thresholds={thresholdsFor(fallback).teleop}
               />
             );
@@ -1262,12 +1212,12 @@ export function Event() {
           key: "endgame",
           header: "Endgame",
           width: 90,
-          sortValue: (r) => resolve(r).src?.endgame_raw ?? null,
+          sortValue: (r) => resolve(r).src?.endgame ?? null,
           render: (r) => {
             const { src, fallback } = resolve(r);
             return (
               <MetricCell
-                value={src?.endgame_raw ?? null}
+                value={src?.endgame ?? null}
                 thresholds={thresholdsFor(fallback).endgame}
               />
             );
@@ -1283,8 +1233,6 @@ export function Event() {
       seasonRankByTeam,
       metricThresholds,
       seasonThresholds,
-      confMedian,
-      seasonConfMedian,
       year,
       searchIdx,
     ],
@@ -1317,25 +1265,6 @@ export function Event() {
       { key: "ties", header: "T", width: 55, align: "center", sortValue: (r) => r.ties, render: (r) => r.ties },
       { key: "dq", header: "DQ", width: 55, align: "center", sortValue: (r) => r.dq, render: (r) => r.dq },
       {
-        key: "raw",
-        header: "RAW",
-        width: 80,
-        sortValue: (r) => perfFullByTeam.get(r.team_number)?.raw ?? null,
-        render: (r) => formatNumber(perfFullByTeam.get(r.team_number)?.raw),
-      },
-      {
-        key: "confidence",
-        header: "Confidence",
-        width: 110,
-        sortValue: (r) => perfFullByTeam.get(r.team_number)?.confidence ?? null,
-        render: (r) => (
-          <ConfidenceCell
-            value={perfFullByTeam.get(r.team_number)?.confidence}
-            median={confMedian}
-          />
-        ),
-      },
-      {
         key: "ace",
         header: "Event ACE",
         width: 90,
@@ -1351,10 +1280,10 @@ export function Event() {
         key: "auto",
         header: "Auto",
         width: 80,
-        sortValue: (r) => perfFullByTeam.get(r.team_number)?.auto_raw ?? null,
+        sortValue: (r) => perfFullByTeam.get(r.team_number)?.auto ?? null,
         render: (r) => (
           <MetricCell
-            value={perfFullByTeam.get(r.team_number)?.auto_raw ?? null}
+            value={perfFullByTeam.get(r.team_number)?.auto ?? null}
             thresholds={metricThresholds.auto}
           />
         ),
@@ -1363,10 +1292,10 @@ export function Event() {
         key: "teleop",
         header: "Teleop",
         width: 80,
-        sortValue: (r) => perfFullByTeam.get(r.team_number)?.teleop_raw ?? null,
+        sortValue: (r) => perfFullByTeam.get(r.team_number)?.teleop ?? null,
         render: (r) => (
           <MetricCell
-            value={perfFullByTeam.get(r.team_number)?.teleop_raw ?? null}
+            value={perfFullByTeam.get(r.team_number)?.teleop ?? null}
             thresholds={metricThresholds.teleop}
           />
         ),
@@ -1375,10 +1304,10 @@ export function Event() {
         key: "endgame",
         header: "Endgame",
         width: 90,
-        sortValue: (r) => perfFullByTeam.get(r.team_number)?.endgame_raw ?? null,
+        sortValue: (r) => perfFullByTeam.get(r.team_number)?.endgame ?? null,
         render: (r) => (
           <MetricCell
-            value={perfFullByTeam.get(r.team_number)?.endgame_raw ?? null}
+            value={perfFullByTeam.get(r.team_number)?.endgame ?? null}
             thresholds={metricThresholds.endgame}
           />
         ),
@@ -1396,7 +1325,7 @@ export function Event() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [perfFullByTeam, metricThresholds, confMedian, aceRankByTeam, year, searchIdx],
+    [perfFullByTeam, metricThresholds, aceRankByTeam, year, searchIdx],
   );
 
   type SosRow = (typeof sosRows)[number];
@@ -1423,20 +1352,6 @@ export function Event() {
       },
       { key: "sos", header: "SoS", width: 80, sortValue: (r) => r.sos, render: (r) => formatNumber(r.sos, 2) },
       {
-        key: "raw",
-        header: "RAW",
-        width: 80,
-        sortValue: (r) => r.raw,
-        render: (r) => formatNumber(r.raw),
-      },
-      {
-        key: "confidence",
-        header: "Confidence",
-        width: 110,
-        sortValue: (r) => r.confidence,
-        render: (r) => <ConfidenceCell value={r.confidence} median={confMedian} />,
-      },
-      {
         key: "ace",
         header: "Event ACE",
         width: 90,
@@ -1447,22 +1362,22 @@ export function Event() {
         key: "auto",
         header: "Auto",
         width: 80,
-        sortValue: (r) => r.auto_raw,
-        render: (r) => <MetricCell value={r.auto_raw} thresholds={metricThresholds.auto} />,
+        sortValue: (r) => r.auto,
+        render: (r) => <MetricCell value={r.auto} thresholds={metricThresholds.auto} />,
       },
       {
         key: "teleop",
         header: "Teleop",
         width: 80,
-        sortValue: (r) => r.teleop_raw,
-        render: (r) => <MetricCell value={r.teleop_raw} thresholds={metricThresholds.teleop} />,
+        sortValue: (r) => r.teleop,
+        render: (r) => <MetricCell value={r.teleop} thresholds={metricThresholds.teleop} />,
       },
       {
         key: "endgame",
         header: "Endgame",
         width: 90,
-        sortValue: (r) => r.endgame_raw,
-        render: (r) => <MetricCell value={r.endgame_raw} thresholds={metricThresholds.endgame} />,
+        sortValue: (r) => r.endgame,
+        render: (r) => <MetricCell value={r.endgame} thresholds={metricThresholds.endgame} />,
       },
       { key: "opp", header: "Avg Opp ACE", width: 120, sortValue: (r) => r.avgOpp, render: (r) => formatNumber(r.avgOpp, 1) },
       {
@@ -1503,7 +1418,7 @@ export function Event() {
       { key: "count", header: "Matches", width: 90, align: "center", sortValue: (r) => r.count, render: (r) => r.count },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eventKey, year, searchIdx, metricThresholds, confMedian],
+    [eventKey, year, searchIdx, metricThresholds],
   );
 
   // Group awards by name, de-duplicating repeated (award, team) rows that the
@@ -1688,7 +1603,7 @@ export function Event() {
                       value={trajectoryMetric}
                       onChange={(v) => setTrajectoryMetric(v as MetricKey)}
                       data={(
-                        ["ace", "auto", "teleop", "endgame", "raw", "confidence"] as MetricKey[]
+                        ["ace", "auto", "teleop", "endgame"] as MetricKey[]
                       ).map((k) => ({ label: METRIC_STYLES[k].label, value: k }))}
                     />
                     <SegmentedControl
@@ -1779,7 +1694,7 @@ export function Event() {
                 }
                 defaultX="auto"
                 defaultY="teleop"
-                metrics={["ace", "raw", "auto", "teleop", "endgame", "confidence", "rank"]}
+                metrics={["ace", "auto", "teleop", "endgame", "rank"]}
                 rankLabel={bubbleMode === "season" ? "Global rank" : "ACE rank"}
               />
             </Stack>

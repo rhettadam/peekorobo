@@ -1,8 +1,6 @@
 import { aceColor, contrastText, type PercentileThresholds } from "../lib/epa";
 import { formatNumber } from "../lib/format";
 
-const CONFIDENCE_TINT = "#e5393575"; // production: below-median confidence gets a red tint
-
 // Uniform pill sizing so numbers of any length line up in a column.
 const PILL_MIN_WIDTH = 52;
 
@@ -41,23 +39,6 @@ export function MetricCell({ value, thresholds, decimals = 1 }: MetricCellProps)
       }}
     >
       {formatNumber(value, decimals)}
-    </span>
-  );
-}
-
-interface ConfidenceCellProps {
-  value: number | null | undefined;
-  median: number | null;
-}
-
-/** Confidence cell: red tint only when below the median (production special-case). */
-export function ConfidenceCell({ value, median }: ConfidenceCellProps) {
-  const tint =
-    value !== null && value !== undefined && median !== null && value < median;
-  if (!tint) return <span>{formatNumber(value, 2)}</span>;
-  return (
-    <span style={{ backgroundColor: CONFIDENCE_TINT, borderRadius: 6, padding: "4px 6px" }}>
-      {formatNumber(value, 2)}
     </span>
   );
 }

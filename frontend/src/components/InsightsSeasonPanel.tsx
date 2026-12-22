@@ -17,13 +17,13 @@ import { IconBook, IconBrandYoutube, IconPlayerPlay } from "@tabler/icons-react"
 import { useLeaderboard, useSearchIndex } from "../api/queries";
 import { ErrorState, LoadingState } from "./StateWrappers";
 import { AceLegend } from "./AceLegend";
-import { MetricCell, ConfidenceCell } from "./MetricCell";
+import { MetricCell } from "./MetricCell";
 import { TeamName } from "./TeamName";
 import { TeamAvatar } from "./TeamAvatar";
 import { DataTable, type Column } from "./DataTable";
 import { gameLogo } from "../lib/assets";
 import { isDemoTeam } from "../lib/constants";
-import { computePercentiles, median } from "../lib/epa";
+import { computePercentiles } from "../lib/epa";
 import { formatNumber } from "../lib/format";
 import { gameLogoBannerStyle, useGameLogoColors } from "../lib/gameLogoColors";
 import type { FrcGameInfo } from "../types/api";
@@ -103,9 +103,7 @@ function buildHistogram(values: number[]): Array<{ bucket: string; Teams: number
 
 interface SeasonTeamRow {
   teamNumber: number;
-  raw: number | null;
   ace: number | null;
-  confidence: number | null;
   auto: number | null;
   teleop: number | null;
   endgame: number | null;
@@ -330,12 +328,10 @@ export function InsightsSeasonPanel({ year, game }: InsightsSeasonPanelProps) {
         const p = tp.team_perfs[0];
         return {
           teamNumber: tp.team_number,
-          raw: p?.raw ?? null,
           ace: p?.ace ?? null,
-          confidence: p?.confidence ?? null,
-          auto: p?.auto_raw ?? null,
-          teleop: p?.teleop_raw ?? null,
-          endgame: p?.endgame_raw ?? null,
+          auto: p?.auto ?? null,
+          teleop: p?.teleop ?? null,
+          endgame: p?.endgame ?? null,
           wins: p?.wins ?? null,
           losses: p?.losses ?? null,
           ties: p?.ties ?? null,
@@ -355,13 +351,7 @@ export function InsightsSeasonPanel({ year, game }: InsightsSeasonPanelProps) {
     [rows],
   );
 
-  const confMedian = useMemo(() => median(rows.map((r) => r.confidence)), [rows]);
-
   const aceStats = useMemo(() => metricStats(rows.map((r) => r.ace!)), [rows]);
-  const rawStats = useMemo(
-    () => metricStats(rows.map((r) => r.raw).filter((v): v is number => v != null)),
-    [rows],
-  );
 
   const aceHistogram = useMemo(() => buildHistogram(rows.map((r) => r.ace!)), [rows]);
   const autoHistogram = useMemo(
@@ -396,17 +386,6 @@ export function InsightsSeasonPanel({ year, game }: InsightsSeasonPanelProps) {
         .map((r) => ({
           auto: r.auto!,
           teleop: r.teleop!,
-        })),
-    [rows],
-  );
-
-  const aceConfScatter = useMemo(
-    () =>
-      rows
-        .filter((r) => r.ace != null && r.confidence != null)
-        .map((r) => ({
-          confidence: r.confidence!,
-          ace: r.ace!,
         })),
     [rows],
   );
@@ -455,20 +434,6 @@ export function InsightsSeasonPanel({ year, game }: InsightsSeasonPanelProps) {
           r.wins != null ? `${r.wins}-${r.losses ?? 0}-${r.ties ?? 0}` : "—",
       },
       {
-        key: "raw",
-        header: "RAW",
-        width: 72,
-        sortValue: (r) => r.raw,
-        render: (r) => formatNumber(r.raw),
-      },
-      {
-        key: "confidence",
-        header: "Conf",
-        width: 90,
-        sortValue: (r) => r.confidence,
-        render: (r) => <ConfidenceCell value={r.confidence} median={confMedian} />,
-      },
-      {
         key: "ace",
         header: "ACE",
         width: 80,
@@ -498,7 +463,7 @@ export function InsightsSeasonPanel({ year, game }: InsightsSeasonPanelProps) {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [thresholds, confMedian, year, searchIdx],
+    [thresholds, year, searchIdx],
   );
 
   if (leaderboard.isLoading) return <LoadingState label={`Loading ${year} insights...`} />;
@@ -524,7 +489,6 @@ export function InsightsSeasonPanel({ year, game }: InsightsSeasonPanelProps) {
         <StatCard label="Median ACE" value={formatNumber(aceStats.median)} />
         <StatCard label="90th pct ACE" value={formatNumber(aceStats.p90)} />
         <StatCard label="Max ACE" value={formatNumber(aceStats.max)} />
-        <StatCard label="Mean RAW" value={rawStats ? formatNumber(rawStats.mean) : "—"} />
       </SimpleGrid>
 
       <SimpleGrid cols={{ base: 1, md: 2, lg: 4 }} spacing="md">
@@ -594,24 +558,6 @@ export function InsightsSeasonPanel({ year, game }: InsightsSeasonPanelProps) {
           )}
         </ChartCard>
       </SimpleGrid>
-
-      <ChartCard title="ACE vs Confidence" subtitle="High ACE with low confidence = volatile rating">
-        {aceConfScatter.length > 0 ? (
-          <ScatterChart
-            h={280}
-            data={[{ name: "Teams", color: "violet.5", data: aceConfScatter }]}
-            dataKey={{ x: "confidence", y: "ace" }}
-            xAxisLabel="Confidence"
-            yAxisLabel="ACE"
-            gridAxis="xy"
-            withTooltip
-          />
-        ) : (
-          <Text size="sm" c="dimmed">
-            Not enough data.
-          </Text>
-        )}
-      </ChartCard>
 
       <Stack gap="sm">
         <Title order={3}>Season Leaderboard</Title>

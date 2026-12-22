@@ -1,7 +1,7 @@
 import json
 from typing import Optional
 
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION, JSONB
 from sqlalchemy import INT, REAL, select, func
 from sqlalchemy.orm import Mapped, mapped_column, Session
 from data.db import Base
@@ -22,16 +22,17 @@ class TeamEpa(Base):
 
     team_number : Mapped[int] = mapped_column(INT, primary_key=True)
     year : Mapped[int] = mapped_column(INT, primary_key=True)
-    raw : Mapped[float] = mapped_column(REAL)
     ace : Mapped[float] = mapped_column(REAL)
-    confidence : Mapped[float] = mapped_column(REAL)
-    auto_raw : Mapped[float] = mapped_column(REAL)
-    teleop_raw : Mapped[float] = mapped_column(REAL)
-    endgame_raw : Mapped[float] = mapped_column(REAL)
+    auto : Mapped[float] = mapped_column(REAL)
+    teleop : Mapped[float] = mapped_column(REAL)
+    endgame : Mapped[float] = mapped_column(REAL)
     wins : Mapped[int] = mapped_column(INT)
     losses : Mapped[int] = mapped_column(INT)
     event_perf : Mapped[JSONB] = mapped_column(JSONB)
     ties : Mapped[int] = mapped_column(INT)
+    rp_1 : Mapped[Optional[float]] = mapped_column(DOUBLE_PRECISION, nullable=True)
+    rp_2 : Mapped[Optional[float]] = mapped_column(DOUBLE_PRECISION, nullable=True)
+    rp_3 : Mapped[Optional[float]] = mapped_column(DOUBLE_PRECISION, nullable=True)
     rank_global : Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     rank_country : Mapped[Optional[int]] = mapped_column(INT, nullable=True)
     rank_state : Mapped[Optional[int]] = mapped_column(INT, nullable=True)
@@ -54,16 +55,15 @@ def from_db_row(team_epa : TeamEpa) -> TeamPerfInfo:
         event_perf_raw = []
     return TeamPerfInfo(
         year=team_epa.year.numerator,
-        raw=_as_float(team_epa.raw),
         ace=_as_float(team_epa.ace),
-        confidence=_as_float(team_epa.confidence),
-        auto_raw=_as_float(team_epa.auto_raw),
-        teleop_raw=_as_float(team_epa.teleop_raw),
-        endgame_raw=_as_float(team_epa.endgame_raw),
+        auto=_as_float(team_epa.auto),
+        teleop=_as_float(team_epa.teleop),
+        endgame=_as_float(team_epa.endgame),
         wins=_as_int(team_epa.wins),
         losses=_as_int(team_epa.losses),
         ties=_as_int(team_epa.ties),
         event_perf=event_perf_raw,
+        rp=[float(v) for v in (team_epa.rp_1, team_epa.rp_2, team_epa.rp_3) if v is not None] or None,
         rank_global=_as_int(team_epa.rank_global),
         rank_country=_as_int(team_epa.rank_country),
         rank_state=_as_int(team_epa.rank_state),

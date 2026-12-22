@@ -32,11 +32,9 @@ OUTPUT_DIR = os.path.join("data", "leaderboards")
 COLUMNS = [
     "team_number",
     "ace",
-    "raw",
-    "confidence",
-    "auto_raw",
-    "teleop_raw",
-    "endgame_raw",
+    "auto",
+    "teleop",
+    "endgame",
     "wins",
     "losses",
     "ties",
@@ -50,7 +48,7 @@ COLUMNS = [
     "count_district",
 ]
 
-FLOAT_COLS = {"ace", "raw", "confidence", "auto_raw", "teleop_raw", "endgame_raw"}
+FLOAT_COLS = {"ace", "auto", "teleop", "endgame"}
 INT_COLS = {
     "team_number",
     "wins",

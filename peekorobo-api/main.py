@@ -555,7 +555,7 @@ async def get_team_match_ratings(
     year: Annotated[int, Path(title="Year")],
     db: Session = Depends(get_db),
 ) -> TeamMatchRatingsResponse:
-    """Compact walk-forward ACE (auto/teleop/endgame/raw/conf) for each of a team's matches."""
+    """Walk-forward auto, teleop, endgame, and ACE for each of a team's matches."""
     return event_matches.get_team_match_ratings(db, team_number, year)
 
 # Event data routes (nested under /event/{event_key}/...)

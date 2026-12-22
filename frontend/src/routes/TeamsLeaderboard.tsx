@@ -26,14 +26,14 @@ import {
 import { ErrorState, LoadingState } from "../components/StateWrappers";
 import { TeamName } from "../components/TeamName";
 import { TeamAvatar } from "../components/TeamAvatar";
-import { MetricCell, ConfidenceCell } from "../components/MetricCell";
+import { MetricCell } from "../components/MetricCell";
 import { AceLegend } from "../components/AceLegend";
 import { RecordCell } from "../components/RecordCell";
 import { DataTable, type Column } from "../components/DataTable";
 import { TeamBubbleChart } from "../components/TeamBubbleChart";
 import { gameLogo, teamAvatar, STOCK_AVATAR } from "../lib/assets";
 import { availableYears, CURRENT_YEAR, isDemoTeam } from "../lib/constants";
-import { computePercentiles, contrastText, median } from "../lib/epa";
+import { computePercentiles, contrastText } from "../lib/epa";
 import { formatNumber } from "../lib/format";
 import { useFavoriteCounts } from "../api/favorites";
 import { IconStarFilled } from "@tabler/icons-react";
@@ -41,8 +41,6 @@ import { IconStarFilled } from "@tabler/icons-react";
 interface Row {
   teamNumber: number;
   ace: number | null;
-  raw: number | null;
-  confidence: number | null;
   auto: number | null;
   teleop: number | null;
   endgame: number | null;
@@ -202,11 +200,9 @@ export function TeamsLeaderboard() {
       return {
         teamNumber: tp.team_number,
         ace: p?.ace ?? null,
-        raw: p?.raw ?? null,
-        confidence: p?.confidence ?? null,
-        auto: p?.auto_raw ?? null,
-        teleop: p?.teleop_raw ?? null,
-        endgame: p?.endgame_raw ?? null,
+        auto: p?.auto ?? null,
+        teleop: p?.teleop ?? null,
+        endgame: p?.endgame ?? null,
         wins: p?.wins ?? null,
         losses: p?.losses ?? null,
         ties: p?.ties ?? null,
@@ -238,15 +234,13 @@ export function TeamsLeaderboard() {
         auto: realRows.map((r) => r.auto),
         teleop: realRows.map((r) => r.teleop),
         endgame: realRows.map((r) => r.endgame),
-        confidence: realRows.map((r) => r.confidence),
       };
     }
     return {
       ace: globalRealRows.map((p) => p.ace),
-      auto: globalRealRows.map((p) => p.auto_raw),
-      teleop: globalRealRows.map((p) => p.teleop_raw),
-      endgame: globalRealRows.map((p) => p.endgame_raw),
-      confidence: globalRealRows.map((p) => p.confidence),
+      auto: globalRealRows.map((p) => p.auto),
+      teleop: globalRealRows.map((p) => p.teleop),
+      endgame: globalRealRows.map((p) => p.endgame),
     };
   }, [percentileFiltered, hasLocationFilter, realRows, globalRealRows]);
 
@@ -259,7 +253,6 @@ export function TeamsLeaderboard() {
     }),
     [basis],
   );
-  const confMedian = useMemo(() => median(basis.confidence), [basis]);
 
   const matchesFilter = (r: Row, q: string) => {
     if (!q) return true;
@@ -288,11 +281,9 @@ export function TeamsLeaderboard() {
         teamNumber: r.teamNumber,
         nickname: nicknameOf(r.teamNumber),
         ace: r.ace,
-        raw: r.raw,
         auto: r.auto,
         teleop: r.teleop,
         endgame: r.endgame,
-        confidence: r.confidence,
         wins: r.wins,
         losses: r.losses,
         ties: r.ties,
@@ -329,14 +320,6 @@ export function TeamsLeaderboard() {
             <TeamName teamNumber={r.teamNumber} withNumber={false} year={year} />
           </Group>
         ),
-      },
-      { key: "raw", header: "RAW", width: 80, sortValue: (r) => r.raw, render: (r) => formatNumber(r.raw) },
-      {
-        key: "confidence",
-        header: "Confidence",
-        width: 110,
-        sortValue: (r) => r.confidence,
-        render: (r) => <ConfidenceCell value={r.confidence} median={confMedian} />,
       },
       {
         key: "ace",
@@ -390,7 +373,7 @@ export function TeamsLeaderboard() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [thresholds, confMedian, year, index],
+    [thresholds, year, index],
   );
 
   if (!activeData && (preview.isLoading || leaderboard.isLoading))

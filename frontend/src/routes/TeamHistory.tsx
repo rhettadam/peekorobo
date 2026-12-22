@@ -40,7 +40,6 @@ interface SeasonRankRow {
   rank: number;
   count: number | null;
   ace: number | null;
-  raw: number | null;
   wins: number | null;
   losses: number | null;
   ties: number | null;
@@ -77,7 +76,6 @@ function SeasonRankTooltip({ payload }: { payload?: Array<{ payload?: SeasonRank
           "var(--mantine-color-peeko-6)",
         )}
         {row.ace != null ? stat("ACE", formatNumber(row.ace)) : null}
-        {row.raw != null ? stat("RAW", formatNumber(row.raw)) : null}
         {row.wins != null
           ? stat("Record", `${row.wins}-${row.losses ?? 0}-${row.ties ?? 0}`)
           : null}
@@ -157,7 +155,6 @@ export function TeamHistory() {
           rank: p.rank_global as number,
           count: p.count_global ?? null,
           ace: p.ace ?? null,
-          raw: p.raw ?? null,
           wins: p.wins ?? null,
           losses: p.losses ?? null,
           ties: p.ties ?? null,
@@ -228,10 +225,9 @@ export function TeamHistory() {
         ),
       },
       { key: "ace", header: "ACE", width: 80, sortValue: (p) => p.ace, render: (p) => formatNumber(p.ace) },
-      { key: "raw", header: "RAW", width: 80, sortValue: (p) => p.raw, render: (p) => formatNumber(p.raw) },
-      { key: "auto", header: "Auto", width: 80, sortValue: (p) => p.auto_raw, render: (p) => formatNumber(p.auto_raw) },
-      { key: "teleop", header: "Teleop", width: 80, sortValue: (p) => p.teleop_raw, render: (p) => formatNumber(p.teleop_raw) },
-      { key: "endgame", header: "Endgame", width: 90, sortValue: (p) => p.endgame_raw, render: (p) => formatNumber(p.endgame_raw) },
+      { key: "auto", header: "Auto", width: 80, sortValue: (p) => p.auto, render: (p) => formatNumber(p.auto) },
+      { key: "teleop", header: "Teleop", width: 80, sortValue: (p) => p.teleop, render: (p) => formatNumber(p.teleop) },
+      { key: "endgame", header: "Endgame", width: 90, sortValue: (p) => p.endgame, render: (p) => formatNumber(p.endgame) },
       {
         key: "record",
         header: "Record",

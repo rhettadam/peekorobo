@@ -3,16 +3,16 @@ from typing import Optional, List, Dict, Any
 
 class TeamPerfInfo(BaseModel):
     year : int
-    raw : Optional[float]
     ace : Optional[float]
-    confidence : Optional[float]
-    auto_raw : Optional[float]
-    teleop_raw : Optional[float]
-    endgame_raw : Optional[float]
+    auto : Optional[float]
+    teleop : Optional[float]
+    endgame : Optional[float]
     wins : Optional[int]
     losses : Optional[int]
     ties : Optional[int]
     event_perf : Optional[List[Dict[str, Any]]] = None
+    # 2016+: the team's share of each bonus RP's probability (names: EventMatchResponse.rp_names)
+    rp : Optional[List[float]] = None
     rank_global : Optional[int] = None
     rank_country : Optional[int] = None
     rank_state : Optional[int] = None

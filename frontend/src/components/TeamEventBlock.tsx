@@ -119,7 +119,7 @@ export function TeamEventBlock({
   const hasPills =
     year >= 2015 &&
     perf &&
-    [perf.auto_raw, perf.teleop_raw, perf.endgame_raw, perf.raw, perf.ace].some(
+    [perf.auto, perf.teleop, perf.endgame, perf.ace].some(
       (v) => typeof v === "number",
     );
 
@@ -183,11 +183,9 @@ export function TeamEventBlock({
 
         {hasPills && perf ? (
           <Group gap={6}>
-            <StatPill metric="auto" value={perf.auto_raw as number} size="sm" />
-            <StatPill metric="teleop" value={perf.teleop_raw as number} size="sm" />
-            <StatPill metric="endgame" value={perf.endgame_raw as number} size="sm" />
-            <StatPill metric="raw" value={perf.raw as number} size="sm" />
-            <StatPill metric="confidence" value={perf.confidence as number} size="sm" />
+            <StatPill metric="auto" value={perf.auto as number} size="sm" />
+            <StatPill metric="teleop" value={perf.teleop as number} size="sm" />
+            <StatPill metric="endgame" value={perf.endgame as number} size="sm" />
             <StatPill metric="ace" value={perf.ace as number} size="sm" />
           </Group>
         ) : null}

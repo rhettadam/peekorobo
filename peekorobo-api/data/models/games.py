@@ -1,11 +1,11 @@
 import random
 from collections import defaultdict
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
-from sqlalchemy import select, or_, func, case
+from sqlalchemy import select, or_, case
 from sqlalchemy.orm import Session, aliased
 
-from data.models.event_matches import EventMatch, _parse_team_list, _team_in_list
+from data.models.event_matches import EventMatch, _parse_team_list, _team_in_list, blue_prob, expand_pre_match
 from data.models.event_teams import EventTeams
 from data.models.events import Events
 from data.models.team_epas import TeamEpa
@@ -68,7 +68,6 @@ def _team_info(db: Session, team_number: int, year: Optional[int]) -> H2HTeamInf
         ).first()
         if epa is not None:
             info.ace = float(epa.ace) if epa.ace is not None else None
-            info.raw = float(epa.raw) if epa.raw is not None else None
             info.wins = int(epa.wins) if epa.wins is not None else None
             info.losses = int(epa.losses) if epa.losses is not None else None
             info.ties = int(epa.ties) if epa.ties is not None else None
@@ -220,7 +219,7 @@ def get_h2h(db: Session, team_a: int, team_b: int, year: Optional[int] = None) -
                 b_alliance=b_all,
                 youtube_key=m.youtube_key,
                 red_win_prob=m.red_win_prob,
-                blue_win_prob=m.blue_win_prob,
+                blue_win_prob=blue_prob(m.red_win_prob),
             )
         )
 
@@ -252,20 +251,11 @@ def get_h2h(db: Session, team_a: int, team_b: int, year: Optional[int] = None) -
 def _nicknames_for_events(db: Session, event_keys: List[str], team_numbers: List[int]) -> Dict[str, str]:
     if not event_keys or not team_numbers:
         return {}
-    stmt = select(EventTeams.team_number, EventTeams.nickname).where(
-        EventTeams.event_key.in_(event_keys),
-        EventTeams.team_number.in_(team_numbers),
-    )
-    out: Dict[str, str] = {}
-    for tn, nick in db.execute(stmt).all():
-        key = str(int(tn))
-        if key not in out and nick:
-            out[key] = str(nick).strip()
-    missing = [n for n in team_numbers if str(n) not in out]
-    if missing:
-        for row in db.scalars(select(Teams).where(Teams.team_number.in_(missing))).all():
-            out[str(int(row.team_number))] = (row.nickname or "").strip() or f"Team {row.team_number}"
-    return out
+    stmt = select(Teams.team_number, Teams.nickname).where(Teams.team_number.in_(team_numbers))
+    return {
+        str(int(tn)): (nick or "").strip() or f"Team {tn}"
+        for tn, nick in db.execute(stmt).all()
+    }
 
 
 def _is_played_row(m: EventMatch) -> bool:
@@ -281,8 +271,9 @@ def _to_predictor_match(m: EventMatch, event_name: str, week: Optional[int], eve
     blue = _parse_team_list(m.blue_teams)
     if len(red) < 1 or len(blue) < 1:
         return None
-    if m.red_win_prob is None and m.blue_win_prob is None:
+    if m.red_win_prob is None:
         return None
+    _, red_pred, blue_pred = expand_pre_match(m.red_teams, m.blue_teams, m.pre_match)
     return PredictorMatch(
         match_key=m.match_key or "",
         event_key=m.event_key or "",
@@ -299,9 +290,9 @@ def _to_predictor_match(m: EventMatch, event_name: str, week: Optional[int], eve
         blue_score=int(m.blue_score or 0),
         winning_alliance=winner,
         red_win_prob=m.red_win_prob,
-        blue_win_prob=m.blue_win_prob,
-        red_predicted_score=m.red_predicted_score,
-        blue_predicted_score=m.blue_predicted_score,
+        blue_win_prob=blue_prob(m.red_win_prob),
+        red_predicted_score=red_pred,
+        blue_predicted_score=blue_pred,
     )
 
 
@@ -313,9 +304,10 @@ def get_predictor_matches(db: Session, query: PredictorQuery) -> PredictorMatche
         select(EventMatch, Events.name, Events.week, Events.event_type)
         .outerjoin(Events, Events.event_key == EventMatch.event_key)
         .where(
-            func.left(EventMatch.event_key, 4) == str(year),
+            EventMatch.event_key >= str(year),
+            EventMatch.event_key < str(year + 1),
             _PLAYED,
-            or_(EventMatch.red_win_prob.is_not(None), EventMatch.blue_win_prob.is_not(None)),
+            EventMatch.red_win_prob.is_not(None),
         )
     )
     if query.event_key:
@@ -333,33 +325,22 @@ def get_predictor_matches(db: Session, query: PredictorQuery) -> PredictorMatche
         EventMatch.match_number,
     )
 
-    rows = db.execute(stmt).all()
-    parsed: List[Tuple[PredictorMatch, str]] = []
-    for row in rows:
-        m: EventMatch = row[0]
-        if not _is_played_row(m):
-            continue
-        item = _to_predictor_match(m, row[1] or "", row[2], row[3])
-        if item is None:
-            continue
-        parsed.append((item, m.event_key or ""))
+    rows = [
+        row for row in db.execute(stmt).all()
+        if _is_played_row(row[0])
+        and (row[0].winning_alliance or "").strip().lower() in ("red", "blue")
+        and row[0].red_teams and row[0].blue_teams
+    ]
 
-    event_name: Optional[str] = None
-    if query.event_key and parsed:
-        event_name = parsed[0][0].event_name or None
-
-    matches: List[PredictorMatch]
-    if query.event_key:
-        matches = [p[0] for p in parsed]
-    else:
+    if not query.event_key:
         rng = random.Random(query.seed)
         # Prefer spreading across events so the round isn't one regional.
-        by_event: Dict[str, List[PredictorMatch]] = defaultdict(list)
-        for item, ek in parsed:
-            by_event[ek].append(item)
+        by_event: Dict[str, List] = defaultdict(list)
+        for row in rows:
+            by_event[row[0].event_key or ""].append(row)
         event_keys = list(by_event.keys())
         rng.shuffle(event_keys)
-        picked: List[PredictorMatch] = []
+        picked: List = []
         # Round-robin take one match per event until we hit the limit.
         queues = {k: list(by_event[k]) for k in event_keys}
         for q in queues.values():
@@ -376,7 +357,14 @@ def get_predictor_matches(db: Session, query: PredictorQuery) -> PredictorMatche
                     break
             if not progressed:
                 break
-        matches = picked
+        rows = picked
+
+    matches: List[PredictorMatch] = [
+        item for item in (_to_predictor_match(r[0], r[1] or "", r[2], r[3]) for r in rows) if item is not None
+    ]
+    event_name: Optional[str] = None
+    if query.event_key and matches:
+        event_name = matches[0].event_name or None
 
     team_numbers: List[int] = []
     event_keys_used: List[str] = []

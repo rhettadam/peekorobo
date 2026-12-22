@@ -20,9 +20,9 @@ import { apiGet } from "../api/client";
 import { useEvent, useEventMatches, useEvents } from "../api/queries";
 import { ErrorState, LoadingState, EmptyState } from "../components/StateWrappers";
 import { TeamName } from "../components/TeamName";
-import { MetricCell, ConfidenceCell } from "../components/MetricCell";
+import { MetricCell } from "../components/MetricCell";
 import { AceLegend } from "../components/AceLegend";
-import { computePercentiles, median, type PercentileThresholds } from "../lib/epa";
+import { computePercentiles, type PercentileThresholds } from "../lib/epa";
 import { formatNumber, yearFromEventKey } from "../lib/format";
 import { predictedMatchScores } from "../lib/prediction";
 import type { TeamPerfInfo, TeamPerfResponse } from "../types/api";
@@ -30,7 +30,6 @@ import {
   collectEventPreMatchValues,
   compareMatchesChronologically,
   computePreMatchTeamSources,
-  meanPreMatchField,
   mergePreMatchDisplays,
   PRE_MATCH_SOURCE_COLORS,
   PRE_MATCH_SOURCE_HINTS,
@@ -49,11 +48,10 @@ interface Thresholds {
   auto: PercentileThresholds;
   teleop: PercentileThresholds;
   endgame: PercentileThresholds;
-  raw: PercentileThresholds;
   ace: PercentileThresholds;
 }
 
-type MetricKey = "auto" | "teleop" | "endgame" | "raw" | "confidence" | "ace";
+type MetricKey = "auto" | "teleop" | "endgame" | "ace";
 
 const METRIC_ROWS: Array<{
   label: string;
@@ -65,8 +63,6 @@ const METRIC_ROWS: Array<{
   { label: "Auto", field: "auto", thr: "auto", decimals: 1 },
   { label: "Teleop", field: "teleop", thr: "teleop", decimals: 1 },
   { label: "Endgame", field: "endgame", thr: "endgame", decimals: 1 },
-  { label: "RAW", field: "raw", thr: "raw", decimals: 1 },
-  { label: "Confidence", field: "confidence", decimals: 2 },
   { label: "ACE", field: "ace", thr: "ace", decimals: 1, bold: true },
 ];
 
@@ -104,7 +100,6 @@ function AllianceAceBreakdown({
   year,
   ratings,
   thresholds,
-  confMedian,
   actualScore,
   played,
 }: {
@@ -113,7 +108,6 @@ function AllianceAceBreakdown({
   year?: number;
   ratings: PreMatchTeamDisplays | null;
   thresholds: Thresholds;
-  confMedian: number | null;
   actualScore: number;
   played: boolean;
 }) {
@@ -162,10 +156,7 @@ function AllianceAceBreakdown({
         <Table.Tbody>
           {METRIC_ROWS.map((row) => {
             const isAce = row.field === "ace";
-            const allianceVal =
-              row.field === "confidence"
-                ? meanPreMatchField(ratings, teams, "confidence")
-                : sumPreMatchField(ratings, teams, row.field);
+            const allianceVal = sumPreMatchField(ratings, teams, row.field);
 
             return (
               <Table.Tr
@@ -182,15 +173,12 @@ function AllianceAceBreakdown({
                       field={row.field}
                       thresholds={thresholds}
                       thr={row.thr}
-                      confMedian={confMedian}
                       decimals={row.decimals}
                     />
                   </Table.Td>
                 ))}
                 <Table.Td ta="center" fw={isAce ? 800 : 700}>
-                  {row.field === "confidence" ? (
-                    <ConfidenceCell value={allianceVal} median={confMedian} />
-                  ) : row.thr ? (
+                  {row.thr ? (
                     <MetricCell value={allianceVal} thresholds={thresholds[row.thr]} decimals={row.decimals} />
                   ) : (
                     formatNumber(allianceVal, row.decimals)
@@ -213,20 +201,15 @@ function MetricValue({
   field,
   thresholds,
   thr,
-  confMedian,
   decimals,
 }: {
   entry: PreMatchTeamDisplay | null;
   field: MetricKey;
   thresholds: Thresholds;
   thr?: keyof Thresholds;
-  confMedian: number | null;
   decimals: number;
 }) {
   const value = entry?.[field] ?? null;
-  if (field === "confidence") {
-    return <ConfidenceCell value={value} median={confMedian} />;
-  }
   if (thr) {
     return <MetricCell value={value} thresholds={thresholds[thr]} decimals={decimals} />;
   }
@@ -339,7 +322,7 @@ export function Match() {
   ]);
 
   const thresholds: Thresholds = useMemo(() => {
-    const fromEvent = (field: "a" | "t" | "e" | "r" | "ace") =>
+    const fromEvent = (field: "a" | "t" | "e" | "ace") =>
       collectEventPreMatchValues(sortedMatches, field);
     // Fall back to this match's six teams when the event hasn't been backfilled yet.
     const fromMatch = (field: MetricKey): Array<number | null> => {
@@ -349,22 +332,13 @@ export function Match() {
     const auto = fromEvent("a");
     const teleop = fromEvent("t");
     const endgame = fromEvent("e");
-    const raw = fromEvent("r");
     const ace = fromEvent("ace");
     return {
       auto: computePercentiles(auto.some((v) => v != null) ? auto : fromMatch("auto")),
       teleop: computePercentiles(teleop.some((v) => v != null) ? teleop : fromMatch("teleop")),
       endgame: computePercentiles(endgame.some((v) => v != null) ? endgame : fromMatch("endgame")),
-      raw: computePercentiles(raw.some((v) => v != null) ? raw : fromMatch("raw")),
       ace: computePercentiles(ace.some((v) => v != null) ? ace : fromMatch("ace")),
     };
-  }, [sortedMatches, preMatchRatings, matchTeams]);
-
-  const confMedian = useMemo(() => {
-    const fromEvent = collectEventPreMatchValues(sortedMatches, "c");
-    if (fromEvent.some((v) => v != null)) return median(fromEvent);
-    if (!preMatchRatings) return null;
-    return median(matchTeams.map((t) => preMatchRatings[String(t)]?.confidence ?? null));
   }, [sortedMatches, preMatchRatings, matchTeams]);
 
   useEffect(() => {
@@ -515,8 +489,8 @@ export function Match() {
         <div>
           <Title order={3}>Pre-match ACE breakdown</Title>
           <Text size="sm" c="dimmed" maw={720}>
-            Point-in-time ratings used for this prediction — auto / teleop / endgame → RAW ×
-            confidence = ACE. Badges show where each team&apos;s rating came from.
+            Point-in-time ratings used for this prediction. ACE is auto + teleop + endgame.
+            Badges show where each team&apos;s rating came from.
           </Text>
         </div>
         <AceLegend />
@@ -530,7 +504,6 @@ export function Match() {
             year={year}
             ratings={preMatchRatings}
             thresholds={thresholds}
-            confMedian={confMedian}
             actualScore={match.red_score}
             played={played}
           />
@@ -540,7 +513,6 @@ export function Match() {
             year={year}
             ratings={preMatchRatings}
             thresholds={thresholds}
-            confMedian={confMedian}
             actualScore={match.blue_score}
             played={played}
           />

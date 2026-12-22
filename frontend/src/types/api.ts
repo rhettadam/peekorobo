@@ -20,26 +20,21 @@ export interface TeamResponse {
 
 // ---- Team performance / EPA (query/team_epas.py) ----
 export interface EventPerfEntry {
-  // The pipeline stores per-event perf objects as free-form JSON. Common keys
-  // include event_key, ace, raw, etc. Kept loose on purpose.
+  // The pipeline stores per-event perf objects as free-form JSON.
   event_key?: string;
   ace?: number | null;
-  raw?: number | null;
-  confidence?: number | null;
-  auto_raw?: number | null;
-  teleop_raw?: number | null;
-  endgame_raw?: number | null;
+  auto?: number | null;
+  teleop?: number | null;
+  endgame?: number | null;
   [key: string]: unknown;
 }
 
 export interface TeamPerfInfo {
   year: number;
-  raw: number | null;
   ace: number | null;
-  confidence: number | null;
-  auto_raw: number | null;
-  teleop_raw: number | null;
-  endgame_raw: number | null;
+  auto: number | null;
+  teleop: number | null;
+  endgame: number | null;
   wins: number | null;
   losses: number | null;
   ties: number | null;
@@ -130,7 +125,7 @@ export interface MatchResponse {
   blue_win_prob?: number | null;
   red_predicted_score?: number | null;
   blue_predicted_score?: number | null;
-  /** Compact pre-match team payloads: a=auto, t=teleop, e=endgame, r=raw, c=confidence */
+  /** Compact pre-match team payloads: a=auto, t=teleop, e=endgame, ace=sum */
   pre_match_teams?: Record<string, PreMatchTeamCompact> | null;
 }
 
@@ -138,8 +133,6 @@ export interface PreMatchTeamCompact {
   a: number;
   t: number;
   e: number;
-  r: number;
-  c: number;
   ace: number;
 }
 
@@ -175,12 +168,10 @@ export interface EventAwardsResponse {
 export interface EventPerfInfo {
   team_number: number;
   event_key: string;
-  raw: number | null;
   ace: number | null;
-  confidence: number | null;
-  auto_raw: number | null;
-  teleop_raw: number | null;
-  endgame_raw: number | null;
+  auto: number | null;
+  teleop: number | null;
+  endgame: number | null;
 }
 
 export interface EventPerfsResponse {
@@ -314,8 +305,6 @@ export interface TeamMatchRating {
   a?: number | null;
   t?: number | null;
   e?: number | null;
-  r?: number | null;
-  c?: number | null;
   ace?: number | null;
 }
 
@@ -523,7 +512,6 @@ export interface H2HTeamInfo {
   district_key?: string | null;
   team_colors?: Record<string, unknown> | null;
   ace?: number | null;
-  raw?: number | null;
   wins?: number | null;
   losses?: number | null;
   ties?: number | null;

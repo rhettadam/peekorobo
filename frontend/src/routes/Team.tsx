@@ -137,8 +137,6 @@ interface EventTrendRow {
   Auto?: number | null;
   Endgame?: number | null;
   Teleop?: number | null;
-  raw?: number | null;
-  conf?: number | null;
   isPred?: boolean;
 }
 
@@ -151,8 +149,6 @@ function EventTrendTooltip({ payload }: { payload?: Array<{ payload?: EventTrend
     rows.push(["Pre-match ACE", formatNumber(row.Pred), "#2196F3"]);
   } else {
     rows.push(["ACE", formatNumber(row.Actual), "var(--mantine-color-peeko-6)"]);
-    if (row.raw != null) rows.push(["RAW", formatNumber(row.raw)]);
-    if (row.conf != null) rows.push(["Confidence", `${Math.round((row.conf ?? 0) * 100)}%`]);
     if (row.Auto != null) rows.push(["Auto", formatNumber(row.Auto), "#f59e0b"]);
     if (row.Teleop != null) rows.push(["Teleop", formatNumber(row.Teleop), "#3b82f6"]);
     if (row.Endgame != null) rows.push(["Endgame", formatNumber(row.Endgame), "#10b981"]);
@@ -298,11 +294,9 @@ export function Team() {
           name: meta?.event_data.name ?? (e.event_key as string),
           week: eventWeekLabel(meta?.week),
           ace: e.ace as number,
-          raw: typeof e.raw === "number" ? e.raw : null,
-          conf: typeof e.confidence === "number" ? e.confidence : null,
-          auto: typeof e.auto_raw === "number" ? e.auto_raw : null,
-          teleop: typeof e.teleop_raw === "number" ? e.teleop_raw : null,
-          endgame: typeof e.endgame_raw === "number" ? e.endgame_raw : null,
+          auto: typeof e.auto === "number" ? e.auto : null,
+          teleop: typeof e.teleop === "number" ? e.teleop : null,
+          endgame: typeof e.endgame === "number" ? e.endgame : null,
           start: meta?.event_data.start_date ?? e.event_key,
         };
       })
@@ -318,8 +312,6 @@ export function Team() {
       Auto: e.auto,
       Teleop: e.teleop,
       Endgame: e.endgame,
-      raw: e.raw,
-      conf: e.conf,
     }));
 
     const n = events.length;
@@ -346,18 +338,15 @@ export function Team() {
         const intercept = my - slope * mx;
         return { slope, intercept };
       };
-      const rawFit = fit(events.map((e) => e.raw));
-      const confFit = fit(events.map((e) => e.conf));
-      if (rawFit && confFit) {
+      const aceFit = fit(events.map((e) => e.ace));
+      if (aceFit) {
         rows[rows.length - 1].Pred = events[n - 1].ace; // connect from last actual
         for (let k = 1; k <= nPred; k++) {
           const idx = n - 1 + k;
-          const predRaw = Math.max(0, rawFit.intercept + rawFit.slope * idx);
-          const predConf = Math.min(1, Math.max(0, confFit.intercept + confFit.slope * idx));
           rows.push({
             event: `Pred ${k}`,
             Actual: null,
-            Pred: predRaw * predConf,
+            Pred: Math.max(0, aceFit.intercept + aceFit.slope * idx),
             isPred: true,
           });
         }
@@ -394,8 +383,6 @@ export function Team() {
         Auto: typeof m.a === "number" ? m.a : null,
         Teleop: typeof m.t === "number" ? m.t : null,
         Endgame: typeof m.e === "number" ? m.e : null,
-        raw: typeof m.r === "number" ? m.r : null,
-        conf: typeof m.c === "number" ? m.c : null,
         isPred: !m.played,
       });
       if (m.played) lastPlayedIdx = rows.length - 1;
@@ -652,11 +639,9 @@ export function Team() {
               </Text>
 
               <Group gap="xs">
-                <StatPill metric="auto" value={perf.auto_raw} />
-                <StatPill metric="teleop" value={perf.teleop_raw} />
-                <StatPill metric="endgame" value={perf.endgame_raw} />
-                <StatPill metric="raw" value={perf.raw} />
-                <StatPill metric="confidence" value={perf.confidence} />
+                <StatPill metric="auto" value={perf.auto} />
+                <StatPill metric="teleop" value={perf.teleop} />
+                <StatPill metric="endgame" value={perf.endgame} />
                 <StatPill metric="ace" value={perf.ace} />
               </Group>
 
@@ -672,7 +657,7 @@ export function Team() {
                       <Text size="xs" c="dimmed">
                         {grain === "match"
                           ? "Walk-forward ACE entering each match. Upcoming matches use the stored model, not a trend line."
-                          : "End-of-event ACE. Dashed Pred is a damped linear projection of RAW × confidence."}
+                          : "End-of-event ACE. Dashed Pred is a damped linear projection of ACE."}
                       </Text>
                     </div>
                     <Group gap="xs" wrap="wrap">

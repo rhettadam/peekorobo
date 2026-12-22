@@ -48,7 +48,7 @@ const TEAM_COLORS = [
   "#8D6E63",
 ];
 const MAX_TEAMS = 8;
-const SUMMARY_METRICS: MetricKey[] = ["ace", "raw", "auto", "teleop", "endgame", "confidence"];
+const SUMMARY_METRICS: MetricKey[] = ["ace", "auto", "teleop", "endgame"];
 const RANK_PILL = "#455a64";
 const COMP_LEVEL_ORDER: Record<string, number> = { qm: 0, ef: 1, qf: 2, sf: 3, f: 4 };
 
@@ -63,16 +63,12 @@ function metricValue(
   switch (metric) {
     case "ace":
       return (perf.ace as number) ?? null;
-    case "raw":
-      return (perf.raw as number) ?? null;
-    case "confidence":
-      return (perf.confidence as number) ?? null;
     case "auto":
-      return (perf.auto_raw as number) ?? null;
+      return (perf.auto as number) ?? null;
     case "teleop":
-      return (perf.teleop_raw as number) ?? null;
+      return (perf.teleop as number) ?? null;
     case "endgame":
-      return (perf.endgame_raw as number) ?? null;
+      return (perf.endgame as number) ?? null;
     default:
       return null;
   }
@@ -83,10 +79,6 @@ function matchMetricValue(match: TeamMatchRating | undefined, metric: MetricKey)
   switch (metric) {
     case "ace":
       return match.ace ?? null;
-    case "raw":
-      return match.r ?? null;
-    case "confidence":
-      return match.c ?? null;
     case "auto":
       return match.a ?? null;
     case "teleop":
@@ -397,11 +389,9 @@ export function Compare() {
             tn,
             {
               ace: metricValue(p, "ace"),
-              raw: metricValue(p, "raw"),
               auto: metricValue(p, "auto"),
               teleop: metricValue(p, "teleop"),
               endgame: metricValue(p, "endgame"),
-              confidence: metricValue(p, "confidence"),
             },
             seasonChartValue(p, seasonMetric),
           );
@@ -443,11 +433,9 @@ export function Compare() {
           }
           packTeamMetrics(row, tn, {
             ace: matchMetricValue(match, "ace"),
-            raw: matchMetricValue(match, "raw"),
             auto: matchMetricValue(match, "auto"),
             teleop: matchMetricValue(match, "teleop"),
             endgame: matchMetricValue(match, "endgame"),
-            confidence: matchMetricValue(match, "confidence"),
           });
         }
         rows.push(row);
@@ -477,11 +465,9 @@ export function Compare() {
         const ep = p?.event_perf?.find((e) => e.event_key === ek);
         packTeamMetrics(row, tn, {
           ace: metricValue(ep, "ace"),
-          raw: metricValue(ep, "raw"),
           auto: metricValue(ep, "auto"),
           teleop: metricValue(ep, "teleop"),
           endgame: metricValue(ep, "endgame"),
-          confidence: metricValue(ep, "confidence"),
         });
       }
       return row;
@@ -522,7 +508,7 @@ export function Compare() {
           ? "Compare ACE, global rank, or normalized ACE across seasons. Hover for component metrics."
           : effectiveGrain === "match"
             ? "ACE by each team’s own season match number (no calendar gaps). Hover for that team’s match."
-            : "ACE by event. Hover a point for auto, teleop, endgame, RAW, and confidence."}
+            : "ACE by event. Hover a point for auto, teleop, and endgame."}
       </Text>
 
       <Group align="flex-end" gap="sm" wrap="wrap">
@@ -644,7 +630,7 @@ export function Compare() {
           {rangeMode === "all" && seasonMetric === "normAce" ? (
             <Text size="xs" c="dimmed" mb="sm">
               Normalized ACE = global percentile from rank (100% ≈ #1). Comparable across years when
-              raw ACE scales shift.
+              ACE scales shift.
             </Text>
           ) : rangeMode === "single" && effectiveGrain === "match" ? (
             <Text size="xs" c="dimmed" mb="sm">
