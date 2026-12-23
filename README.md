@@ -206,7 +206,7 @@ Only seasons whose matches or rosters changed are recomputed. A changed season i
 python -m pipeline migrate                  # apply pipeline/db/migrations/*.sql
 python -m pipeline tick                     # one pass: probe what is due, ingest, recompute
 python -m pipeline run --max-minutes 330    # keep ticking while any event is live (cron entry point)
-python -m pipeline backfill 2019-2026 [--resources matches,rankings] [--no-etag]
+python -m pipeline backfill 2019-2026 [--resources matches,rankings,districts] [--no-etag]
 python -m pipeline recompute 2026 [--no-cascade]
 python -m pipeline status                   # database size, recent TBA checks and changes, live events
 python -m pipeline compact [TABLES...]      # VACUUM FULL table by table to return dead space

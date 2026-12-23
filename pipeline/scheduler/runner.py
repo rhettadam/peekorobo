@@ -281,6 +281,7 @@ class Pipeline:
             time.sleep(sleep_for)
 
     def backfill(self, years: Iterable[int], resources: Iterable[str], use_etag: bool, compute: bool) -> None:
+        # districts is a season resource. A districts-only backfill skips event probes.
         resources = [r for r in resources if r in EVENT_RESOURCES]
         current = self.current_season()
         baseline = self.tba.stats.snapshot()

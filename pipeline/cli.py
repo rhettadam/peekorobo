@@ -4,7 +4,7 @@ Commands:
   migrate                       apply pending schema migrations
   tick                          one scheduler pass: probe what is due, ingest, recompute what changed
   run [--max-minutes N]         tick repeatedly while any event is live (used by the cron workflow)
-  backfill YEARS [--resources teams,matches,...] [--no-etag] [--no-compute]
+  backfill YEARS [--resources teams,matches,...,districts] [--no-etag] [--no-compute]
   recompute YEARS [--no-cascade] rebuild ACE / ranks / predictions from stored data (later seasons re-seeded)
   status                        database size, recent TBA checks/changes, live events
   compact [TABLES...]           VACUUM FULL to return dead space to the disk quota
@@ -21,6 +21,8 @@ from typing import List
 from pipeline.config import load_settings
 from pipeline.log import get_logger, setup_logging
 from pipeline.scheduler.plan import EVENT_RESOURCES
+
+BACKFILL_RESOURCES = EVENT_RESOURCES + ("districts",)
 
 log = get_logger("pipeline")
 
@@ -54,7 +56,7 @@ def _build_parser() -> argparse.ArgumentParser:
     bf = sub.add_parser("backfill")
     bf.add_argument("years", type=parse_years)
     bf.add_argument("--resources", default=",".join(EVENT_RESOURCES),
-                    help=f"comma-separated subset of {','.join(EVENT_RESOURCES)} (default: all)")
+                    help=f"comma-separated subset of {','.join(BACKFILL_RESOURCES)} (default: event resources)")
     bf.add_argument("--no-etag", action="store_true", help="refetch even if TBA says unchanged")
     bf.add_argument("--no-compute", action="store_true")
 
@@ -184,7 +186,7 @@ def main(argv: List[str] | None = None) -> int:
             pipeline.run(max_seconds=args.max_minutes * 60)
         elif args.command == "backfill":
             resources = [r.strip() for r in args.resources.split(",") if r.strip()]
-            unknown = set(resources) - set(EVENT_RESOURCES)
+            unknown = set(resources) - set(BACKFILL_RESOURCES)
             if unknown:
                 log.error("unknown resource(s): %s", ", ".join(sorted(unknown)))
                 return 2
