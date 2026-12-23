@@ -5,7 +5,7 @@ import { useEventMatches, useEventPerfs, useEventRankings } from "../api/queries
 import { TeamName } from "../components/TeamName";
 import { StatPill } from "../components/StatPill";
 import { RecordCell } from "../components/RecordCell";
-import { MatchActualScoreCell, MatchPredScoreCell } from "../components/MatchScoreCell";
+import { MatchActualScoreCell, MatchPredScoreCell, MatchRpCell } from "../components/MatchScoreCell";
 import { predictionColor, isPlayed, predictionScoreMae } from "../lib/prediction";
 import type { EventPerfEntry, MatchResponse } from "../types/api";
 
@@ -199,7 +199,7 @@ export function TeamEventBlock({
             No matches for this team at this event.
           </Text>
         ) : (
-          <Table.ScrollContainer minWidth={720}>
+          <Table.ScrollContainer minWidth={920}>
             <Table striped highlightOnHover>
               <Table.Thead>
                 <Table.Tr>
@@ -209,6 +209,8 @@ export function TeamEventBlock({
                   <Table.Th>Blue</Table.Th>
                   <Table.Th w={90}>Score</Table.Th>
                   <Table.Th w={90}>Pred</Table.Th>
+                  <Table.Th w={110}>RP</Table.Th>
+                  <Table.Th w={110}>Pred RP</Table.Th>
                   <Table.Th w={90}>Win %</Table.Th>
                   <Table.Th w={80}>Outcome</Table.Th>
                 </Table.Tr>
@@ -278,6 +280,12 @@ export function TeamEventBlock({
                       </Table.Td>
                       <Table.Td>
                         <MatchPredScoreCell match={m} aceByTeam={aceByTeam} />
+                      </Table.Td>
+                      <Table.Td>
+                        <MatchRpCell match={m} rpNames={matchesQuery.data?.rp_names} />
+                      </Table.Td>
+                      <Table.Td>
+                        <MatchRpCell match={m} rpNames={matchesQuery.data?.rp_names} predicted />
                       </Table.Td>
                       <Table.Td style={predColor ? { backgroundColor: predColor, fontWeight: 600 } : undefined}>
                         {prob !== null && prob !== undefined ? `${Math.round(prob * 100)}%` : "–"}

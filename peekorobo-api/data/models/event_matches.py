@@ -1,6 +1,6 @@
-from typing import Optional, List, Dict, Sequence, Tuple
+from typing import Any, Optional, List, Dict, Sequence, Tuple
 from sqlalchemy import Text, INT, REAL, select, or_, case
-from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION
+from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, Session
 from data.db import Base
 from data.models.events import Events
@@ -106,6 +106,21 @@ RP_NAMES: Dict[int, List[str]] = {
     2026: ["Energized", "Supercharged", "Traversal"],
 }
 
+# Score-breakdown flags, same order as RP_NAMES.
+RP_KEYS: Dict[int, tuple] = {
+    2016: ("teleopDefensesBreached", "teleopTowerCaptured"),
+    2017: ("rotorRankingPointAchieved", "kPaRankingPointAchieved"),
+    2018: ("autoQuestRankingPoint", "faceTheBossRankingPoint"),
+    2019: ("completeRocketRankingPoint", "habDockingRankingPoint"),
+    2020: ("shieldEnergizedRankingPoint", "shieldOperationalRankingPoint"),
+    2021: ("shieldEnergizedRankingPoint", "shieldOperationalRankingPoint"),
+    2022: ("cargoBonusRankingPoint", "hangarBonusRankingPoint"),
+    2023: ("sustainabilityBonusAchieved", "activationBonusAchieved"),
+    2024: ("melodyBonusAchieved", "ensembleBonusAchieved"),
+    2025: ("autoBonusAchieved", "coralBonusAchieved", "bargeBonusAchieved"),
+    2026: ("energizedAchieved", "superchargedAchieved", "traversalAchieved"),
+}
+
 
 def _year(event_key: str) -> int:
     return int(event_key[:4]) if event_key[:4].isdigit() else 0
@@ -123,6 +138,31 @@ def expected_rp(year: int, win_prob: Optional[float], rp_probs: Optional[List[fl
     if win_prob is None or rp_probs is None:
         return None
     return round((3 if year >= 2025 else 2) * win_prob + sum(rp_probs), 3)
+
+
+def actual_bonus_rp(year: int, breakdown: object, color: str) -> Optional[List[bool]]:
+    keys = RP_KEYS.get(year, ())
+    if not keys or not isinstance(breakdown, dict):
+        return None
+    side = breakdown.get(color)
+    if not isinstance(side, dict):
+        return None
+    values = [side.get(k) for k in keys]
+    if any(v is None for v in values):
+        return None
+    return [bool(v) for v in values]
+
+
+def actual_rp_total(breakdown: object, color: str) -> Optional[int]:
+    if not isinstance(breakdown, dict):
+        return None
+    side = breakdown.get(color)
+    if not isinstance(side, dict) or side.get("rp") is None:
+        return None
+    try:
+        return int(side["rp"])
+    except (TypeError, ValueError):
+        return None
 
 
 class EventMatch(Base):
@@ -145,6 +185,7 @@ class EventMatch(Base):
     surrogate_teams: Mapped[Optional[str]] = mapped_column(Text)
     pre_match: Mapped[Optional[List[float]]] = mapped_column(ARRAY(REAL))
     rp_pred: Mapped[Optional[List[float]]] = mapped_column(ARRAY(REAL))
+    score_breakdown: Mapped[Optional[Any]] = mapped_column(JSONB)
 
 
 def get_event_matches(db: Session, event_key: str, query: EventMatchesRequest) -> EventMatchResponse:
@@ -166,6 +207,7 @@ def get_event_matches(db: Session, event_key: str, query: EventMatchesRequest) -
         pre_match_teams, red_pred, blue_pred = expand_pre_match(r.red_teams, r.blue_teams, r.pre_match)
         red_rp, blue_rp = split_rp(r.rp_pred)
         blue_win = blue_prob(r.red_win_prob)
+        breakdown = r.score_breakdown if isinstance(r.score_breakdown, dict) else None
         matches.append(
             MatchResponse(
                 match_key=r.match_key or "",
@@ -188,6 +230,11 @@ def get_event_matches(db: Session, event_key: str, query: EventMatchesRequest) -
                 blue_rp_probs=blue_rp,
                 red_expected_rp=expected_rp(year, r.red_win_prob, red_rp),
                 blue_expected_rp=expected_rp(year, blue_win, blue_rp),
+                red_bonus_rp=actual_bonus_rp(year, breakdown, "red"),
+                blue_bonus_rp=actual_bonus_rp(year, breakdown, "blue"),
+                red_rp=actual_rp_total(breakdown, "red"),
+                blue_rp=actual_rp_total(breakdown, "blue"),
+                score_breakdown=breakdown,
                 dq_teams=_parse_team_list(r.dq_teams),
                 surrogate_teams=_parse_team_list(r.surrogate_teams),
             )

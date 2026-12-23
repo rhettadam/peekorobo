@@ -1,220 +1,24 @@
 import { useEffect, useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
-import {
-  ActionIcon,
-  Anchor,
-  Badge,
-  Card,
-  Group,
-  Progress,
-  SimpleGrid,
-  Stack,
-  Table,
-  Text,
-  Tooltip,
-  Title,
-} from "@mantine/core";
-import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
-import { Link, useParams } from "react-router-dom";
+import { Box, Stack } from "@mantine/core";
+import { useParams } from "react-router-dom";
 import { apiGet } from "../api/client";
 import { useEvent, useEventMatches, useEvents } from "../api/queries";
 import { ErrorState, LoadingState, EmptyState } from "../components/StateWrappers";
-import { TeamName } from "../components/TeamName";
-import { MetricCell } from "../components/MetricCell";
-import { AceLegend } from "../components/AceLegend";
-import { computePercentiles, type PercentileThresholds } from "../lib/epa";
-import { formatNumber, yearFromEventKey } from "../lib/format";
+import { MatchBreakdown, MatchRpOdds } from "../components/MatchBreakdown";
+import { MatchPredictionPipeline } from "../components/MatchPredictionPipeline";
+import { MatchRobots } from "../components/MatchRobots";
+import { MatchTable } from "../components/MatchTable";
+import { computePercentiles } from "../lib/epa";
+import { yearFromEventKey } from "../lib/format";
 import { predictedMatchScores } from "../lib/prediction";
 import type { TeamPerfInfo, TeamPerfResponse } from "../types/api";
 import {
-  collectEventPreMatchValues,
   compareMatchesChronologically,
   computePreMatchTeamSources,
   mergePreMatchDisplays,
-  PRE_MATCH_SOURCE_COLORS,
-  PRE_MATCH_SOURCE_HINTS,
-  PRE_MATCH_SOURCE_LABELS,
   sumPreMatchField,
-  type PreMatchTeamDisplay,
-  type PreMatchTeamDisplays,
 } from "../lib/predictionSource";
-
-function matchLabel(comp: string, set: number, num: number): string {
-  const c = comp.toUpperCase();
-  return comp === "qm" ? `Qualification ${num}` : `${c} ${set}-${num}`;
-}
-
-interface Thresholds {
-  auto: PercentileThresholds;
-  teleop: PercentileThresholds;
-  endgame: PercentileThresholds;
-  ace: PercentileThresholds;
-}
-
-type MetricKey = "auto" | "teleop" | "endgame" | "ace";
-
-const METRIC_ROWS: Array<{
-  label: string;
-  field: MetricKey;
-  thr?: keyof Thresholds;
-  decimals: number;
-  bold?: boolean;
-}> = [
-  { label: "Auto", field: "auto", thr: "auto", decimals: 1 },
-  { label: "Teleop", field: "teleop", thr: "teleop", decimals: 1 },
-  { label: "Endgame", field: "endgame", thr: "endgame", decimals: 1 },
-  { label: "ACE", field: "ace", thr: "ace", decimals: 1, bold: true },
-];
-
-function ScoreStat({
-  label,
-  value,
-  sub,
-  subColor,
-}: {
-  label: string;
-  value: string;
-  sub?: string;
-  subColor?: string;
-}) {
-  return (
-    <Card withBorder padding="md" radius="md" ta="center">
-      <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-        {label}
-      </Text>
-      <Text fz={34} fw={800} lh={1.1} mt={4}>
-        {value}
-      </Text>
-      {sub ? (
-        <Text size="sm" fw={600} c={subColor} mt={4}>
-          {sub}
-        </Text>
-      ) : null}
-    </Card>
-  );
-}
-
-function AllianceAceBreakdown({
-  teams,
-  color,
-  year,
-  ratings,
-  thresholds,
-  actualScore,
-  played,
-}: {
-  teams: number[];
-  color: "red" | "blue";
-  year?: number;
-  ratings: PreMatchTeamDisplays | null;
-  thresholds: Thresholds;
-  actualScore: number;
-  played: boolean;
-}) {
-  const accent = color === "red" ? "var(--mantine-color-red-6)" : "var(--mantine-color-blue-6)";
-  const entries = teams.map((t) => ratings?.[String(t)] ?? null);
-
-  return (
-    <Card withBorder padding={0} radius="md">
-      <Table>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th style={{ color: accent, width: 110 }}>
-              {color === "red" ? "Red" : "Blue"}
-            </Table.Th>
-            {teams.map((t) => {
-              const entry = ratings?.[String(t)];
-              return (
-                <Table.Th key={t} ta="center">
-                  <Stack gap={4} align="center">
-                    <TeamName teamNumber={t} year={year} numberOnly />
-                    {entry ? (
-                      <Tooltip
-                        label={PRE_MATCH_SOURCE_HINTS[entry.source]}
-                        withArrow
-                        multiline
-                        w={260}
-                      >
-                        <Badge
-                          size="xs"
-                          variant="light"
-                          color={PRE_MATCH_SOURCE_COLORS[entry.source]}
-                          style={{ cursor: "help" }}
-                        >
-                          {PRE_MATCH_SOURCE_LABELS[entry.source]}
-                        </Badge>
-                      </Tooltip>
-                    ) : null}
-                  </Stack>
-                </Table.Th>
-              );
-            })}
-            <Table.Th ta="center">Alliance</Table.Th>
-            <Table.Th ta="center">Match</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {METRIC_ROWS.map((row) => {
-            const isAce = row.field === "ace";
-            const allianceVal = sumPreMatchField(ratings, teams, row.field);
-
-            return (
-              <Table.Tr
-                key={row.label}
-                style={isAce ? { borderTop: `2px solid ${accent}` } : undefined}
-              >
-                <Table.Td fw={isAce ? 800 : 600} style={isAce ? { color: accent } : undefined}>
-                  {row.label}
-                </Table.Td>
-                {entries.map((entry, i) => (
-                  <Table.Td key={teams[i]} ta="center">
-                    <MetricValue
-                      entry={entry}
-                      field={row.field}
-                      thresholds={thresholds}
-                      thr={row.thr}
-                      decimals={row.decimals}
-                    />
-                  </Table.Td>
-                ))}
-                <Table.Td ta="center" fw={isAce ? 800 : 700}>
-                  {row.thr ? (
-                    <MetricCell value={allianceVal} thresholds={thresholds[row.thr]} decimals={row.decimals} />
-                  ) : (
-                    formatNumber(allianceVal, row.decimals)
-                  )}
-                </Table.Td>
-                <Table.Td ta="center" fw={isAce ? 800 : undefined} style={isAce ? { color: accent } : undefined}>
-                  {isAce ? (played ? actualScore : "—") : <Text c="dimmed">–</Text>}
-                </Table.Td>
-              </Table.Tr>
-            );
-          })}
-        </Table.Tbody>
-      </Table>
-    </Card>
-  );
-}
-
-function MetricValue({
-  entry,
-  field,
-  thresholds,
-  thr,
-  decimals,
-}: {
-  entry: PreMatchTeamDisplay | null;
-  field: MetricKey;
-  thresholds: Thresholds;
-  thr?: keyof Thresholds;
-  decimals: number;
-}) {
-  const value = entry?.[field] ?? null;
-  if (thr) {
-    return <MetricCell value={value} thresholds={thresholds[thr]} decimals={decimals} />;
-  }
-  return <>{formatNumber(value, decimals)}</>;
-}
 
 export function Match() {
   const { eventKey = "", matchKey = "" } = useParams();
@@ -297,6 +101,16 @@ export function Match() {
     teamPriorSeasonPerf,
   ]);
 
+  const aceThresholds = useMemo(() => {
+    const values: number[] = [];
+    for (const item of sortedMatches) {
+      for (const rating of Object.values(item.pre_match_teams ?? {})) {
+        if (typeof rating.ace === "number") values.push(rating.ace);
+      }
+    }
+    return computePercentiles(values);
+  }, [sortedMatches]);
+
   const preMatchRatings = useMemo(() => {
     if (!match) return null;
     return mergePreMatchDisplays(
@@ -321,26 +135,6 @@ export function Match() {
     eventsByKey,
   ]);
 
-  const thresholds: Thresholds = useMemo(() => {
-    const fromEvent = (field: "a" | "t" | "e" | "ace") =>
-      collectEventPreMatchValues(sortedMatches, field);
-    // Fall back to this match's six teams when the event hasn't been backfilled yet.
-    const fromMatch = (field: MetricKey): Array<number | null> => {
-      if (!preMatchRatings) return [];
-      return matchTeams.map((t) => preMatchRatings[String(t)]?.[field] ?? null);
-    };
-    const auto = fromEvent("a");
-    const teleop = fromEvent("t");
-    const endgame = fromEvent("e");
-    const ace = fromEvent("ace");
-    return {
-      auto: computePercentiles(auto.some((v) => v != null) ? auto : fromMatch("auto")),
-      teleop: computePercentiles(teleop.some((v) => v != null) ? teleop : fromMatch("teleop")),
-      endgame: computePercentiles(endgame.some((v) => v != null) ? endgame : fromMatch("endgame")),
-      ace: computePercentiles(ace.some((v) => v != null) ? ace : fromMatch("ace")),
-    };
-  }, [sortedMatches, preMatchRatings, matchTeams]);
-
   useEffect(() => {
     document.title = `${matchKey} - Peekorobo`;
   }, [matchKey]);
@@ -354,196 +148,103 @@ export function Match() {
   const played = match.red_score > 0 || match.blue_score > 0 || redWin || blueWin;
   const redProb = match.red_win_prob ?? null;
   const blueProb = match.blue_win_prob ?? (redProb !== null ? 1 - redProb : null);
-  const winProb =
-    redProb !== null && blueProb !== null ? Math.round(Math.max(redProb, blueProb) * 100) : null;
 
   const breakdownRed = sumPreMatchField(preMatchRatings, match.red_teams, "ace");
   const breakdownBlue = sumPreMatchField(preMatchRatings, match.blue_teams, "ace");
   const storedPred = predictedMatchScores(match, undefined);
   const modelRed = breakdownRed ?? storedPred?.red ?? null;
   const modelBlue = breakdownBlue ?? storedPred?.blue ?? null;
-  const modelWinner =
-    modelRed !== null && modelBlue !== null
-      ? modelRed === modelBlue
-        ? "Tie"
-        : modelRed > modelBlue
-          ? "RED"
-          : "BLUE"
-      : null;
-
-  const actualWinner = redWin ? "RED" : blueWin ? "BLUE" : played ? "TIE" : null;
-  const modelCorrect =
-    played &&
-    modelWinner &&
-    actualWinner &&
-    actualWinner !== "TIE" &&
-    modelWinner !== "Tie"
-      ? modelWinner === actualWinner
-      : null;
+  const centerLabel =
+    match.comp_level === "qm"
+      ? "Qual"
+      : match.comp_level === "ef"
+        ? "Eighth"
+        : match.comp_level === "qf"
+          ? "Quarter"
+          : match.comp_level === "sf"
+            ? "Semi"
+            : "Final";
+  const centerNumber =
+    match.comp_level === "qm" ? String(match.match_number) : `${match.set_number}-${match.match_number}`;
 
   return (
-    <Stack gap="lg" py="md">
-      <Group justify="space-between" align="center" wrap="nowrap">
-        {prev ? (
-          <ActionIcon
-            variant="light"
-            size="lg"
-            component={Link}
-            to={`/match/${eventKey}/${prev.match_key}`}
-            aria-label="Previous match"
-          >
-            <IconChevronLeft size={20} />
-          </ActionIcon>
-        ) : (
-          <ActionIcon variant="light" size="lg" disabled aria-label="Previous match">
-            <IconChevronLeft size={20} />
-          </ActionIcon>
-        )}
-        <Stack gap={2} align="center" style={{ minWidth: 0 }}>
-          <Group gap="xs" justify="center">
-            <Title order={1} ta="center">
-              {matchLabel(match.comp_level, match.set_number, match.match_number)}
-            </Title>
-            {redWin ? <Badge color="red">Red win</Badge> : null}
-            {blueWin ? <Badge color="blue">Blue win</Badge> : null}
-            {modelCorrect === true ? (
-              <Badge color="teal" variant="light">
-                Model correct
-              </Badge>
-            ) : null}
-            {modelCorrect === false ? (
-              <Badge color="gray" variant="light">
-                Model miss
-              </Badge>
-            ) : null}
-          </Group>
-          <Anchor component={Link} to={`/event/${eventKey}`} size="sm" ta="center">
-            {year ? `${year} ` : ""}
-            {eventQuery.data?.event_data.name ?? eventKey}
-          </Anchor>
-        </Stack>
-        {next ? (
-          <ActionIcon
-            variant="light"
-            size="lg"
-            component={Link}
-            to={`/match/${eventKey}/${next.match_key}`}
-            aria-label="Next match"
-          >
-            <IconChevronRight size={20} />
-          </ActionIcon>
-        ) : (
-          <ActionIcon variant="light" size="lg" disabled aria-label="Next match">
-            <IconChevronRight size={20} />
-          </ActionIcon>
-        )}
-      </Group>
-
-      <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
-        <ScoreStat
-          label="Pre-match ACE"
-          value={
-            modelRed !== null && modelBlue !== null
-              ? `${Math.round(modelRed)} – ${Math.round(modelBlue)}`
-              : "—"
-          }
-          sub={modelWinner ? `Favors ${modelWinner}` : "No model data"}
-          subColor={modelWinner === "RED" ? "red" : modelWinner === "BLUE" ? "blue" : "dimmed"}
+    <Stack gap="md" py="md">
+      {year ? (
+        <MatchTable
+          match={match}
+          year={year}
+          ratings={preMatchRatings}
+          thresholds={aceThresholds}
+          names={matchesQuery.data?.rp_names}
+          redPred={modelRed}
+          bluePred={modelBlue}
+          redProb={redProb}
+          blueProb={blueProb}
+          played={played}
+          eventName={eventQuery.data?.event_data.name ?? eventKey}
+          eventHref={`/event/${eventKey}`}
+          centerLabel={centerLabel}
+          centerNumber={centerNumber}
+          prevHref={prev ? `/match/${eventKey}/${prev.match_key}` : null}
+          nextHref={next ? `/match/${eventKey}/${next.match_key}` : null}
         />
-        <ScoreStat
-          label="Actual score"
-          value={played ? `${match.red_score} – ${match.blue_score}` : "— / —"}
-          sub={actualWinner ? `Winner: ${actualWinner}` : "Not played"}
-          subColor={actualWinner === "RED" ? "red" : actualWinner === "BLUE" ? "blue" : "dimmed"}
-        />
-        <ScoreStat
-          label="Win probability"
-          value={winProb !== null ? `${winProb}%` : "—"}
-          sub={
-            redProb !== null && blueProb !== null
-              ? `Red ${(redProb * 100).toFixed(0)}% · Blue ${(blueProb * 100).toFixed(0)}%`
-              : undefined
-          }
-          subColor={(redProb ?? 0) >= (blueProb ?? 0) ? "red" : "blue"}
-        />
-      </SimpleGrid>
-
-      {redProb !== null && blueProb !== null ? (
-        <Card withBorder padding="md" radius="md">
-          <Group justify="space-between" mb={6}>
-            <Text size="sm" fw={700} c="red">
-              Red {(redProb * 100).toFixed(1)}%
-            </Text>
-            <Text size="sm" fw={700} c="blue">
-              Blue {(blueProb * 100).toFixed(1)}%
-            </Text>
-          </Group>
-          <Progress.Root size={14} radius="xl">
-            <Progress.Section value={redProb * 100} color="red" />
-            <Progress.Section value={blueProb * 100} color="blue" />
-          </Progress.Root>
-        </Card>
       ) : null}
 
-      <Group justify="space-between" align="flex-end" wrap="wrap">
-        <div>
-          <Title order={3}>Pre-match ACE breakdown</Title>
-          <Text size="sm" c="dimmed" maw={720}>
-            Point-in-time ratings used for this prediction. ACE is auto + teleop + endgame.
-            Badges show where each team&apos;s rating came from.
-          </Text>
-        </div>
-        <AceLegend />
-      </Group>
-
-      {preMatchRatings ? (
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-          <AllianceAceBreakdown
-            teams={match.red_teams}
-            color="red"
-            year={year}
-            ratings={preMatchRatings}
-            thresholds={thresholds}
-            actualScore={match.red_score}
-            played={played}
-          />
-          <AllianceAceBreakdown
-            teams={match.blue_teams}
-            color="blue"
-            year={year}
-            ratings={preMatchRatings}
-            thresholds={thresholds}
-            actualScore={match.blue_score}
-            played={played}
-          />
-        </SimpleGrid>
-      ) : (
-        <EmptyState>
-          Pre-match ACE components are not available for this match yet. Re-run the pipeline after
-          deploying the pre_match_teams column.
-        </EmptyState>
-      )}
-
-      <Card withBorder padding="md" radius="md">
-        <Text fw={600} mb="xs">
-          Match video
-        </Text>
-        {match.youtube_key ? (
-          <div style={{ position: "relative", paddingTop: "56.25%" }}>
-            <iframe
-              title="Match video"
-              src={`https://www.youtube.com/embed/${match.youtube_key}`}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-              style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", border: 0 }}
+      <Box
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1fr)",
+          gap: 16,
+        }}
+        className="match-layout"
+      >
+        <Stack gap="md">
+          {match.youtube_key ? (
+            <Box style={{ position: "relative", aspectRatio: "16 / 9", borderRadius: 20, overflow: "hidden" }}>
+              <iframe
+                title="Match video"
+                src={`https://www.youtube.com/embed/${match.youtube_key}`}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0 }}
+              />
+            </Box>
+          ) : null}
+          {year ? (
+            <MatchRobots
+              year={year}
+              redTeams={match.red_teams}
+              blueTeams={match.blue_teams}
+              ratings={preMatchRatings}
+              thresholds={aceThresholds}
             />
-          </div>
-        ) : (
-          <Text c="dimmed" size="sm">
-            No video available.
-          </Text>
-        )}
-      </Card>
+          ) : null}
+          {year ? (
+            <MatchRpOdds
+              match={match}
+              year={year}
+              names={matchesQuery.data?.rp_names}
+            />
+          ) : null}
+          {year ? (
+            <MatchPredictionPipeline
+              match={match}
+              year={year}
+              ratings={preMatchRatings}
+              names={matchesQuery.data?.rp_names}
+              redPred={modelRed}
+              bluePred={modelBlue}
+            />
+          ) : null}
+        </Stack>
+        {year ? (
+          <MatchBreakdown
+            key={match.match_key}
+            match={match}
+            year={year}
+          />
+        ) : null}
+      </Box>
     </Stack>
   );
 }

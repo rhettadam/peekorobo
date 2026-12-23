@@ -65,6 +65,8 @@ export function TeamPicker({
           placeholder={placeholder}
           w={w}
           value={value ? `${value}${selectedNick ? ` | ${selectedNick}` : ""}` : query}
+          title={value ? `${value}${selectedNick ? ` | ${selectedNick}` : ""}` : undefined}
+          styles={{ input: { overflow: "hidden", textOverflow: "ellipsis" } }}
           leftSection={
             value ? <TeamAvatar teamNumber={value} size={20} radius={4} /> : <IconSearch size={16} />
           }
@@ -111,9 +113,9 @@ export function TeamPicker({
           ) : (
             suggestions.map((s) => (
               <Combobox.Option value={String(s.teamNumber)} key={s.teamNumber}>
-                <Group gap="sm" wrap="nowrap">
+                <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
                   <TeamAvatar teamNumber={s.teamNumber} size={24} radius={4} bordered />
-                  <Text size="sm" truncate>
+                  <Text size="sm" truncate title={`${s.teamNumber} | ${s.nickname}`}>
                     {s.teamNumber} | {s.nickname}
                   </Text>
                 </Group>

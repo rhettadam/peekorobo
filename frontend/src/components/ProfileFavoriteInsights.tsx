@@ -324,7 +324,7 @@ function FavoriteTeamInsightCard({
           <Group gap="sm" wrap="nowrap">
             <TeamAvatar teamNumber={teamNumber} size={52} radius={10} bordered />
             <Stack gap={2} style={{ minWidth: 0 }}>
-              <Text fw={800} fz="lg" lh={1.15}>
+              <Text fw={800} fz="lg" lh={1.15} truncate title={nickname ? `${teamNumber} ${nickname}` : String(teamNumber)}>
                 {teamNumber}
                 {nickname ? (
                   <Text span fw={600} fz="md" c="dimmed">

@@ -114,7 +114,7 @@ class SeasonComputer:
         seasons = self._team_seasons(rosters, result)
         ranks = compute_ranks(
             [RankInput(tn, s.rating.ace, s.rating.wins + s.rating.losses + s.rating.ties) for tn, s in seasons.items()],
-            load.load_team_meta(self.db, seasons.keys()),
+            load.load_team_meta(self.db, self.year, seasons.keys()),
         )
         for tn, s in seasons.items():
             s.ranks = ranks.get(tn, Ranks())

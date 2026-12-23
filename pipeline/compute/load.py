@@ -148,21 +148,16 @@ def load_experience(db: Database, year: int) -> Dict[int, int]:
     return {int(tn): int(n) + 1 for tn, n in rows}
 
 
-def load_team_meta(db: Database, team_numbers: Iterable[int]) -> Dict[int, TeamMeta]:
+def load_team_meta(db: Database, year: int, team_numbers: Iterable[int]) -> Dict[int, TeamMeta]:
     rows = db.fetchall(
         """
-        SELECT t.team_number, t.country, t.state_prov, t.district_key,
-               COALESCE(d.display_name, d.name)
+        SELECT t.team_number, t.country, t.state_prov, td.district_id, sd.display_name
         FROM teams t
-        LEFT JOIN districts d ON (
-            CASE WHEN t.district_key ~ '^[0-9]{4}[a-zA-Z]+$'
-                 THEN UPPER(SUBSTRING(t.district_key FROM 5))
-                 ELSE UPPER(TRIM(t.district_key))
-            END
-        ) = d.district_key
+        LEFT JOIN team_districts td ON td.team_number = t.team_number AND td.year = %s
+        LEFT JOIN season_districts sd ON sd.district_key = td.district_key
         WHERE t.team_number = ANY(%s)
         """,
-        (list(team_numbers),),
+        (year, list(team_numbers)),
     )
     return {
         int(tn): TeamMeta((c or "").lower(), (s or "").lower(), dk, dn)

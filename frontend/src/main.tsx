@@ -13,6 +13,7 @@ import "./styles.css";
 import { theme, peekoCssVariablesResolver } from "./theme";
 import { App } from "./App";
 import { AuthProvider } from "./auth/AuthContext";
+import { YearProvider } from "./year/YearContext";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -36,7 +37,9 @@ createRoot(rootEl).render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <BrowserRouter>
-            <App />
+            <YearProvider>
+              <App />
+            </YearProvider>
           </BrowserRouter>
         </AuthProvider>
       </QueryClientProvider>

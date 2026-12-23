@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Optional, List, Dict
+from typing import Any, Optional, List, Dict
 
 class PreMatchTeamCompact(BaseModel):
     a: float
@@ -34,6 +34,13 @@ class MatchResponse(BaseModel):
     # Expected ranking points: win RP x win probability + bonus RP probabilities
     red_expected_rp : Optional[float] = None
     blue_expected_rp : Optional[float] = None
+    # Actual bonus RPs from the score breakdown, same order as rp_names. Null when unreported.
+    red_bonus_rp : Optional[List[bool]] = None
+    blue_bonus_rp : Optional[List[bool]] = None
+    # Total ranking points earned in the match, including the win/tie RP.
+    red_rp : Optional[int] = None
+    blue_rp : Optional[int] = None
+    score_breakdown : Optional[Dict[str, Any]] = None
     dq_teams : List[int] = []
     surrogate_teams : List[int] = []
 

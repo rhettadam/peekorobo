@@ -27,6 +27,7 @@ from query.notables import TeamNotablesResponse
 from query.frc_games import FrcGamesResponse
 from query.event_insights import EventInsightsResponse
 from query.insights_overview import InsightsOverviewResponse
+from query.season_insights import SeasonInsightsResponse
 from query.map import MapTeamsResponse, MapEventsResponse
 from query.search_index import SearchIndexResponse
 from query.games import H2HResponse, PredictorMatchesResponse, PredictorQuery
@@ -34,6 +35,7 @@ from data.db import SessionLocal
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, TimeoutError as SATimeoutError
+import data.models.districts as districts
 import data.models.teams as teams
 import data.models.team_epas as team_epas
 import data.models.event_teams as event_teams
@@ -48,6 +50,7 @@ import data.models.events as events
 import data.models.frc_games as frc_games
 import data.models.event_insights as event_insights
 import data.models.insights_overview as insights_overview
+import data.models.season_insights as season_insights
 import data.models.map as map_data
 import data.models.search_index as search_index
 import data.models.games as games
@@ -495,6 +498,17 @@ async def custom_swagger_ui_html():
 async def hello():
     return {"message": "hello world!"}
 
+@app.get("/status", dependencies=[Depends(read_access)], tags=["Status"])
+def get_status(db: Session = Depends(get_db)):
+    """When match and event data was last written from The Blue Alliance."""
+    updated = db.execute(text("SELECT max(fetched_at) FROM tba_etags")).scalar()
+    return {"updated_at": updated.isoformat() if updated is not None else None}
+
+@app.get("/districts/{year}", dependencies=[Depends(read_access)], tags=["Teams"])
+async def get_districts(year: Annotated[int, Path(title="Season year")], db: Session = Depends(get_db)):
+    """Districts TBA published for this season, including rename aliases."""
+    return districts.list_season_districts(db, year)
+
 @app.get("/teams", dependencies=[Depends(read_access)], tags=["Teams"])
 async def get_teams(filter_query: Annotated[TeamQuery, Query()], db : Session = Depends(get_db)) -> TeamResponse:
     return teams.get_teams(db = db, query = filter_query)
@@ -516,6 +530,16 @@ def get_insights_overview(
     """Career / all-time Insights: season series, prediction accuracy, leaderboards."""
     response.headers["Cache-Control"] = INSIGHTS_CACHE_CONTROL_VALUE
     return insights_overview.get_insights_overview(db)
+
+@app.get("/insights/{year}", dependencies=[Depends(read_access)], tags=["Insights"])
+def get_season_insights(
+    year: Annotated[int, Path(title="Season year")],
+    response: Response,
+    db: Session = Depends(get_db),
+) -> SeasonInsightsResponse:
+    """Season Insights: match records, team leaders, places, and prediction splits."""
+    response.headers["Cache-Control"] = INSIGHTS_CACHE_CONTROL_VALUE
+    return season_insights.get_season_insights(db, year)
 
 @app.get("/events/{year}", response_model=EventResponse, dependencies=[Depends(read_access)], tags=["Events"])
 async def get_events(year : Annotated[int , Path(title="Events from this year")], query : Annotated[EventQuery, Query()], db: Session = Depends(get_db)) -> EventResponse:

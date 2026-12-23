@@ -22,7 +22,8 @@ import { TeamName } from "../components/TeamName";
 import { AceBadge } from "../components/AceBadge";
 import { RecordCell } from "../components/RecordCell";
 import { teamAvatar } from "../lib/assets";
-import { availableYears, CURRENT_YEAR, isDemoTeam } from "../lib/constants";
+import { isDemoTeam } from "../lib/constants";
+import { useSeasonYear } from "../year/YearContext";
 import { aceColor, computePercentiles, contrastText } from "../lib/epa";
 import { formatNumber, locationString } from "../lib/format";
 import type { TeamPerfResponse } from "../types/api";
@@ -177,13 +178,14 @@ function TeamPlayCard({
 
 export function HigherLower() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const year = Number(searchParams.get("year")) || CURRENT_YEAR;
+  const { year: seasonYear } = useSeasonYear();
+  const year = Number(searchParams.get("year")) || seasonYear;
   const country = searchParams.get("country") || "All";
   const stateProv = searchParams.get("state") || "All";
   const district = searchParams.get("district") || "All";
 
   const { data: index } = useSearchIndex();
-  const { data: filterOptions } = useFilterOptions();
+  const { data: filterOptions } = useFilterOptions(year);
   const leaderboardFilters = useMemo(
     () => ({
       country: country !== "All" ? country : undefined,
@@ -386,16 +388,8 @@ export function HigherLower() {
         </Group>
       </GameHero>
 
-      <Card withBorder padding="sm" radius="md">
-        <Group gap="sm" align="flex-end" wrap="wrap">
-          <Select
-            label="Season"
-            value={String(year)}
-            data={availableYears().map((y) => ({ value: String(y), label: String(y) }))}
-            onChange={(val) => val && setParam({ year: val })}
-            allowDeselect={false}
-            w={120}
-          />
+      <Card withBorder padding="sm" radius="md" className="filter-bar">
+        <Group gap="sm" align="flex-end" wrap="wrap" className="filter-bar-row">
           <Select
             label="Country"
             data={filterOptions?.countries ?? [{ label: "All Countries", value: "All" }]}
@@ -520,7 +514,7 @@ export function HigherLower() {
                           background: r.correct ? "rgba(76,175,80,0.12)" : "rgba(244,67,54,0.12)",
                         }}
                       >
-                        <Group gap="sm" wrap="nowrap">
+                        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
                           <Text fw={700} w={24} ta="center">
                             {i + 1}
                           </Text>

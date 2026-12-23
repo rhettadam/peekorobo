@@ -86,7 +86,8 @@ def get_events(db: Session, event_year : int, event_query : EventQuery) -> Event
     if event_query.country is not None:
         where_clause.append(func.lower(Events.country) == func.lower(event_query.country))
     if event_query.district_key:
-        cond = _district_match(Events.district_key, event_query.district_key)
+        from data.models.districts import district_abbreviations, event_district_match
+        cond = event_district_match(Events.district_key, district_abbreviations(db, event_query.district_key))
         if cond is not None:
             where_clause.append(cond)
     where_clause.append(func.extract("year", _start_date_as_datetime()) == event_year)
@@ -113,7 +114,8 @@ def get_event_keys(db: Session, year: int, event_query: EventQuery):
     if event_query.country is not None:
         where_clause.append(func.lower(Events.country) == func.lower(event_query.country))
     if event_query.district_key:
-        cond = _district_match(Events.district_key, event_query.district_key)
+        from data.models.districts import district_abbreviations, event_district_match
+        cond = event_district_match(Events.district_key, district_abbreviations(db, event_query.district_key))
         if cond is not None:
             where_clause.append(cond)
     stmt = (

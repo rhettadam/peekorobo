@@ -13,6 +13,7 @@ import { HigherLower } from "./routes/HigherLower";
 import { Duel } from "./routes/Duel";
 import { MatchPredictor } from "./routes/MatchPredictor";
 import { Insights } from "./routes/Insights";
+import { BlogPost, Blogs } from "./routes/Blogs";
 import { Login } from "./routes/Login";
 import { Register } from "./routes/Register";
 import { Profile } from "./routes/Profile";
@@ -37,7 +38,10 @@ export function App() {
         <Route path="games/duel" element={<Duel />} />
         <Route path="games/predictor" element={<MatchPredictor />} />
         <Route path="insights" element={<Insights />} />
+        <Route path="insights/overall" element={<Insights />} />
         <Route path="insights/:year" element={<Insights />} />
+        <Route path="blogs" element={<Blogs />} />
+        <Route path="blogs/:slug" element={<BlogPost />} />
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
         <Route path="user" element={<Profile />} />

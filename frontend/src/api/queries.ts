@@ -24,6 +24,7 @@ import type {
   FrcGamesResponse,
   H2HResponse,
   InsightsOverviewResponse,
+  SeasonInsightsResponse,
   MapEventsResponse,
   MapTeamsResponse,
   PredictorMatchesResponse,
@@ -60,20 +61,38 @@ export function useFrcGames(): UseQueryResult<FrcGamesResponse> {
   });
 }
 
+export function useSiteStatus(): UseQueryResult<{ updated_at: string | null }> {
+  return useQuery({
+    queryKey: ["site-status"],
+    queryFn: () => apiGet<{ updated_at: string | null }>("/status"),
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
 export function useInsightsOverview(): UseQueryResult<InsightsOverviewResponse> {
   return useQuery({
     queryKey: ["insights-overview"],
-    queryFn: () => apiGet<InsightsOverviewResponse>("/insights/overview"),
+    queryFn: () => apiGet<InsightsOverviewResponse>("/insights/overview", undefined, { cache: "reload" }),
     staleTime: 60 * 60 * 1000,
     gcTime: 24 * 60 * 60 * 1000,
   });
 }
 
-// ---- Leaderboard filter options ----
-export function useFilterOptions(): UseQueryResult<FilterOptions> {
+export function useSeasonInsights(year: number): UseQueryResult<SeasonInsightsResponse> {
   return useQuery({
-    queryKey: ["filter-options"],
-    queryFn: loadFilterOptions,
+    queryKey: ["season-insights", year],
+    queryFn: () => apiGet<SeasonInsightsResponse>(`/insights/${year}`, undefined, { cache: "reload" }),
+    staleTime: 15 * 60 * 1000,
+    enabled: Number.isFinite(year) && year > 1990,
+  });
+}
+
+// ---- Leaderboard filter options ----
+export function useFilterOptions(year: number): UseQueryResult<FilterOptions> {
+  return useQuery({
+    queryKey: ["filter-options", year],
+    queryFn: () => loadFilterOptions(year),
+    enabled: Number.isFinite(year) && year > 1990,
     staleTime: 24 * 60 * 60 * 1000,
     gcTime: 24 * 60 * 60 * 1000,
   });

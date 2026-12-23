@@ -70,6 +70,28 @@ export function normalizeDistrictKey(key?: string | null): string | null {
   return s.toUpperCase();
 }
 
+/** True when a stored district matches a filter, including TBA rename aliases. */
+export function districtMatches(
+  key: string | null | undefined,
+  selected: string,
+  options: { value: string; aliases?: string[] }[] = [],
+): boolean {
+  const code = normalizeDistrictKey(key);
+  const want = normalizeDistrictKey(selected);
+  if (!code || !want || want === "ALL") return false;
+  if (code === want) return true;
+  const option = options.find(
+    (item) =>
+      item.value.toUpperCase() === want ||
+      (item.aliases ?? []).some((alias) => alias.toUpperCase() === want),
+  );
+  if (!option) return false;
+  const aliases = new Set(
+    [option.value, ...(option.aliases ?? [])].map((alias) => alias.toUpperCase()),
+  );
+  return aliases.has(code);
+}
+
 /** Short TBA-style match label: QM12, QF1-2, SF2-1, F1-1. */
 export function shortMatchLabel(
   compLevel?: string | null,

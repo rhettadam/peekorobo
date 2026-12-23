@@ -1,8 +1,25 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Alert, Center, Loader, Stack, Text } from "@mantine/core";
 import { IconAlertTriangle, IconInbox } from "@tabler/icons-react";
 
-export function LoadingState({ label = "Loading..." }: { label?: string }) {
+/** Show a spinner only after the wait is long enough to notice. */
+export function LoadingState({
+  label = "Loading...",
+  delayMs = 450,
+}: {
+  label?: string;
+  delayMs?: number;
+}) {
+  const [visible, setVisible] = useState(delayMs <= 0);
+  useEffect(() => {
+    if (delayMs <= 0) {
+      setVisible(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setVisible(true), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [delayMs]);
+  if (!visible) return null;
   return (
     <Center mih={200}>
       <Stack align="center" gap="xs">

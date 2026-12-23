@@ -64,7 +64,9 @@ import {
   predictionScoreMae,
   predictedMatchScores,
 } from "../lib/prediction";
-import { MatchActualScoreCell, MatchPredScoreCell } from "../components/MatchScoreCell";
+import { MatchActualScoreCell, MatchPredScoreCell, MatchRpCell } from "../components/MatchScoreCell";
+import { EventRpPanel } from "../components/EventRpPanel";
+import { EventSimPanel } from "../components/EventSimPanel";
 import {
   eventTypeLabel,
   eventWeekLabel,
@@ -81,6 +83,13 @@ const COMP_LEVEL_ORDER: Record<string, number> = { qm: 0, ef: 1, qf: 2, sf: 3, f
 const RED_TINT = "rgba(220,53,69,0.12)";
 const BLUE_TINT = "rgba(13,110,253,0.12)";
 
+function formatRank(rank: number | null | undefined, count: number | null | undefined) {
+  if (rank == null) return "—";
+  return count
+    ? `${rank.toLocaleString()} / ${count.toLocaleString()}`
+    : rank.toLocaleString();
+}
+
 function matchOrderKey(m: MatchResponse): number {
   return (COMP_LEVEL_ORDER[m.comp_level] ?? 9) * 1_000_000 + m.set_number * 1000 + m.match_number;
 }
@@ -90,11 +99,13 @@ function MatchesTable({
   title,
   matches,
   aceByTeam,
+  rpNames,
 }: {
   eventKey: string;
   title: string;
   matches: MatchResponse[];
   aceByTeam?: Map<number, number | null>;
+  rpNames?: string[];
 }) {
   const acc = predictionAccuracy(matches);
   const scoreMae = predictionScoreMae(matches, aceByTeam);
@@ -189,6 +200,26 @@ function MatchesTable({
         render: (m) => <MatchPredScoreCell match={m} aceByTeam={aceByTeam} />,
       },
       {
+        key: "rp",
+        header: "RP",
+        width: 120,
+        exportValue: (m) =>
+          m.red_bonus_rp && m.blue_bonus_rp
+            ? `${m.red_bonus_rp.map((v) => (v ? 1 : 0)).join("")}/${m.blue_bonus_rp.map((v) => (v ? 1 : 0)).join("")}`
+            : "",
+        render: (m) => <MatchRpCell match={m} rpNames={rpNames} />,
+      },
+      {
+        key: "predrp",
+        header: "Pred RP",
+        width: 120,
+        exportValue: (m) =>
+          m.red_rp_probs && m.blue_rp_probs
+            ? `${m.red_rp_probs.map((v) => Math.round(v * 100)).join("/")}|${m.blue_rp_probs.map((v) => Math.round(v * 100)).join("/")}`
+            : "",
+        render: (m) => <MatchRpCell match={m} rpNames={rpNames} predicted />,
+      },
+      {
         key: "winner",
         header: "Winner",
         width: 80,
@@ -248,7 +279,7 @@ function MatchesTable({
         },
       },
     ],
-    [eventKey, matchYear, aceByTeam],
+    [eventKey, matchYear, aceByTeam, rpNames],
   );
 
   return (
@@ -268,12 +299,15 @@ function MatchesTable({
           ) : null}
         </Group>
       </Group>
+      <Text size="xs" c="dimmed">
+        Solid dots under RP were earned. A ring under Pred RP means that ranking point was at least 50% likely. Red is left of the bar, blue is right.
+      </Text>
       <DataTable
         data={matches}
         columns={columns}
         getRowKey={(m) => m.match_key}
         initialSort={{ key: "match", dir: "asc" }}
-        minWidth={860}
+        minWidth={1180}
         defaultPageSize={25}
         exportFileName={`${eventKey}-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
       />
@@ -506,7 +540,7 @@ function AwardCard({
           {realTeams.length > 0 ? (
             <Group gap="md">
               {realTeams.map((t) => (
-                <Group key={t} gap={6} wrap="nowrap">
+                <Group key={t} gap={6} wrap="nowrap" maw={340} style={{ minWidth: 0 }}>
                   <TeamAvatar teamNumber={t} size={22} radius={4} bordered />
                   <TeamName teamNumber={t} year={year} />
                 </Group>
@@ -677,6 +711,9 @@ export function Event() {
       const winProbs: number[] = [];
       const oppAces: number[] = [];
       const partnerAces: number[] = [];
+      let expectedWins = 0;
+      let actualWins = 0;
+      let decided = 0;
       let hardest: { prob: number; key: string } | null = null;
       let easiest: { prob: number; key: string } | null = null;
       for (const m of tms) {
@@ -690,6 +727,13 @@ export function Event() {
         const prob = isRed ? m.red_win_prob : m.blue_win_prob;
         if (prob === null || prob === undefined) continue;
         winProbs.push(prob);
+        expectedWins += prob;
+        if (isPlayed(m) && (m.winning_alliance === "red" || m.winning_alliance === "blue")) {
+          decided += 1;
+          if ((isRed && m.winning_alliance === "red") || (!isRed && m.winning_alliance === "blue")) {
+            actualWins += 1;
+          }
+        }
         if (!hardest || prob < hardest.prob) hardest = { prob, key: m.match_key };
         if (!easiest || prob > easiest.prob) easiest = { prob, key: m.match_key };
       }
@@ -698,8 +742,12 @@ export function Event() {
       return {
         teamNumber: tn,
         sos,
+        difficulty: sos == null ? null : 1 - sos,
         avgOpp: avg(oppAces),
         avgPartner: avg(partnerAces),
+        expectedWins: winProbs.length ? expectedWins : null,
+        actualWins: decided ? actualWins : null,
+        luck: decided ? actualWins - expectedWins : null,
         hardest,
         easiest,
         count: tms.length,
@@ -738,6 +786,11 @@ export function Event() {
     () => [...(rankingsQuery.data?.event_rankings ?? [])].sort((a, b) => a.rank - b.rank),
     [rankingsQuery.data],
   );
+  const eventRankByTeam = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const row of sortedRankings) map.set(row.team_number, row.rank);
+    return map;
+  }, [sortedRankings]);
 
   interface EventTeamRow {
     team_number: number;
@@ -841,10 +894,7 @@ export function Event() {
         sortValue: (r) => seasonRankByTeam.get(r.team_number)?.rank ?? null,
         render: (r) => {
           const meta = seasonRankByTeam.get(r.team_number);
-          if (meta?.rank == null) return "—";
-          return meta.count
-            ? `${meta.rank.toLocaleString()} / ${meta.count.toLocaleString()}`
-            : meta.rank.toLocaleString();
+          return formatRank(meta?.rank, meta?.count);
         },
       };
 
@@ -874,11 +924,21 @@ export function Event() {
 
       return [
       {
-        key: "rank",
-        header: "#",
-        width: 50,
-        render: (_r, i) => i + 1,
+        key: "eventRank",
+        header: "Rank",
+        width: 88,
+        align: "right",
+        sortValue: (r) => eventRankByTeam.get(r.team_number) ?? null,
+        render: (r) => formatRank(eventRankByTeam.get(r.team_number), eventTeamRows.length),
       },
+      ...(metricsMode === "season" ? [globalRankCol] : [{
+        key: "aceRank",
+        header: "ACE Rank",
+        width: 110,
+        align: "right" as const,
+        sortValue: (r: EventPerfInfo) => aceRankByTeam.get(r.team_number) ?? null,
+        render: (r: EventPerfInfo) => formatRank(aceRankByTeam.get(r.team_number), eventTeamRows.length),
+      }]),
       {
         key: "num",
         header: "#",
@@ -889,16 +949,17 @@ export function Event() {
       {
         key: "team",
         header: "Team",
+        width: 310,
+        clip: true,
         sortValue: (r) => nicknameOf(r.team_number).toLowerCase(),
         exportValue: (r) => nicknameOf(r.team_number),
         render: (r) => (
-          <Group gap="sm" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap" maw={290} style={{ minWidth: 0 }}>
             <TeamAvatar teamNumber={r.team_number} size={28} radius={6} bordered />
             <TeamName teamNumber={r.team_number} withNumber={false} year={year ?? undefined} />
           </Group>
         ),
       },
-      ...(metricsMode === "season" ? [globalRankCol] : []),
       {
         key: "ace",
         header: metricsMode === "season" ? "Season ACE" : "Event ACE",
@@ -931,27 +992,38 @@ export function Event() {
     ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeThresholds, year, searchIdx, metricsMode, seasonRankByTeam, seasonPerfByTeam],
+    [activeThresholds, year, searchIdx, metricsMode, seasonRankByTeam, seasonPerfByTeam, eventRankByTeam, aceRankByTeam, eventTeamRows.length],
   );
 
   const matchMetricColumns = useMemo<Column<EventPerfInfo>[]>(
     () => [
       {
-        key: "rank",
-        header: "#",
-        width: 44,
-        render: (_r, i) => i + 1,
+        key: "eventRank",
+        header: "Rank",
+        width: 88,
+        align: "right",
+        sortValue: (r) => eventRankByTeam.get(r.team_number) ?? null,
+        render: (r) => formatRank(eventRankByTeam.get(r.team_number), eventTeamRows.length),
+      },
+      {
+        key: "aceRank",
+        header: "ACE Rank",
+        width: 110,
+        align: "right",
+        sortValue: (r) => aceRankByTeam.get(r.team_number) ?? null,
+        render: (r) => formatRank(aceRankByTeam.get(r.team_number), eventTeamRows.length),
       },
       {
         key: "team",
         header: "Team",
-        width: 200,
+        width: 320,
+        clip: true,
         sortValue: (r) => nicknameOf(r.team_number).toLowerCase(),
         exportValue: (r) => `${r.team_number} ${nicknameOf(r.team_number)}`,
         render: (r) => (
-          <Group gap="xs" wrap="nowrap">
+          <Group gap="xs" wrap="nowrap" maw={290} style={{ minWidth: 0 }}>
             <TeamAvatar teamNumber={r.team_number} size={24} radius={6} bordered />
-            <Stack gap={0}>
+            <Stack gap={0} style={{ minWidth: 0, flex: 1 }}>
               <TeamName teamNumber={r.team_number} numberOnly year={year ?? undefined} />
               <TeamName teamNumber={r.team_number} withNumber={false} year={year ?? undefined} />
             </Stack>
@@ -1090,44 +1162,54 @@ export function Event() {
       year,
       searchIdx,
       eventKey,
+      eventRankByTeam,
+      aceRankByTeam,
+      eventTeamRows.length,
     ],
   );
 
   const eventTeamColumns = useMemo<Column<EventTeamRow>[]>(
     () => {
       const isSeason = teamsMetricsMode === "season";
+      const allSeasonFallback = !isSeason && eventTeamRows.length > 0 && eventTeamRows.every((row) => !row.event);
+      const seasonScope = isSeason || allSeasonFallback;
       /** Prefer event metrics in event mode; fall back to season when event is missing. */
       const resolve = (r: EventTeamRow) => {
-        if (isSeason) {
+        if (seasonScope) {
           return { src: r.season, fallback: false as const };
         }
         if (r.event) return { src: r.event, fallback: false as const };
         return { src: r.season, fallback: Boolean(r.season) };
       };
       const thresholdsFor = (fallback: boolean) =>
-        isSeason || fallback ? seasonThresholds : metricThresholds;
+        seasonScope || fallback ? seasonThresholds : metricThresholds;
 
       const cols: Column<EventTeamRow>[] = [
         {
+          key: "eventRank",
+          header: "Rank",
+          width: 88,
+          align: "right",
+          sortValue: (r) => eventRankByTeam.get(r.team_number) ?? null,
+          render: (r) => formatRank(eventRankByTeam.get(r.team_number), eventTeamRows.length),
+        },
+        {
           key: "rank",
-          header: isSeason ? "Global Rank" : "Event Rank",
-          width: isSeason ? 110 : 90,
+          header: seasonScope ? "Global Rank" : "ACE Rank",
+          width: 110,
           align: "right",
           sortValue: (r) => {
-            if (isSeason) return seasonRankByTeam.get(r.team_number)?.rank ?? null;
+            if (seasonScope) return seasonRankByTeam.get(r.team_number)?.rank ?? null;
             // Only rank teams that have real event metrics (not season fallback).
             return r.event ? aceRankByTeam.get(r.team_number) ?? null : null;
           },
           render: (r) => {
-            if (isSeason) {
+            if (seasonScope) {
               const meta = seasonRankByTeam.get(r.team_number);
-              if (meta?.rank == null) return "—";
-              return meta.count
-                ? `${meta.rank.toLocaleString()} / ${meta.count.toLocaleString()}`
-                : meta.rank.toLocaleString();
+              return formatRank(meta?.rank, meta?.count);
             }
             if (!r.event) return "—";
-            return aceRankByTeam.get(r.team_number) ?? "—";
+            return formatRank(aceRankByTeam.get(r.team_number), eventTeamRows.length);
           },
         },
         {
@@ -1142,19 +1224,31 @@ export function Event() {
         {
           key: "team",
           header: "Team",
+          width: 310,
+          clip: true,
           sortValue: (r) => (r.nickname || nicknameOf(r.team_number)).toLowerCase(),
           exportValue: (r) => r.nickname || nicknameOf(r.team_number),
-          render: (r) => (
-            <Group gap="sm" wrap="nowrap">
-              <TeamAvatar teamNumber={r.team_number} size={28} radius={6} bordered />
-              <TeamName
-                teamNumber={r.team_number}
-                nickname={r.nickname || undefined}
-                withNumber={false}
-                year={year ?? undefined}
-              />
-            </Group>
-          ),
+          render: (r) => {
+            const fallback = !seasonScope && !r.event && Boolean(r.season);
+            return (
+              <Group gap="sm" wrap="nowrap" maw={290} style={{ minWidth: 0 }}>
+                <TeamAvatar teamNumber={r.team_number} size={28} radius={6} bordered />
+                <Stack gap={0} style={{ minWidth: 0, flex: 1 }}>
+                  <TeamName
+                    teamNumber={r.team_number}
+                    nickname={r.nickname || undefined}
+                    withNumber={false}
+                    year={year ?? undefined}
+                  />
+                  {fallback ? (
+                    <Text size="xs" c="dimmed" title="No event metrics yet; showing season">
+                      Season
+                    </Text>
+                  ) : null}
+                </Stack>
+              </Group>
+            );
+          },
         },
         {
           key: "location",
@@ -1164,20 +1258,15 @@ export function Event() {
         },
         {
           key: "ace",
-          header: isSeason ? "Season ACE" : "Event ACE",
-          width: 110,
+          header: seasonScope ? "Season ACE" : "Event ACE",
+          width: 90,
           sortValue: (r) => resolve(r).src?.ace ?? null,
           render: (r) => {
             const { src, fallback } = resolve(r);
             return (
-              <Group gap={4} wrap="nowrap" justify="center">
+              <span title={fallback ? "Season metrics; no event data yet" : undefined}>
                 <MetricCell value={src?.ace ?? null} thresholds={thresholdsFor(fallback).ace} />
-                {fallback ? (
-                  <Badge size="xs" variant="outline" color="gray" title="No event metrics yet; showing season">
-                    season
-                  </Badge>
-                ) : null}
-              </Group>
+              </span>
             );
           },
         },
@@ -1189,7 +1278,9 @@ export function Event() {
           render: (r) => {
             const { src, fallback } = resolve(r);
             return (
-              <MetricCell value={src?.auto ?? null} thresholds={thresholdsFor(fallback).auto} />
+              <span title={fallback ? "Season metrics; no event data yet" : undefined}>
+                <MetricCell value={src?.auto ?? null} thresholds={thresholdsFor(fallback).auto} />
+              </span>
             );
           },
         },
@@ -1201,10 +1292,12 @@ export function Event() {
           render: (r) => {
             const { src, fallback } = resolve(r);
             return (
-              <MetricCell
-                value={src?.teleop ?? null}
-                thresholds={thresholdsFor(fallback).teleop}
-              />
+              <span title={fallback ? "Season metrics; no event data yet" : undefined}>
+                <MetricCell
+                  value={src?.teleop ?? null}
+                  thresholds={thresholdsFor(fallback).teleop}
+                />
+              </span>
             );
           },
         },
@@ -1216,10 +1309,12 @@ export function Event() {
           render: (r) => {
             const { src, fallback } = resolve(r);
             return (
-              <MetricCell
-                value={src?.endgame ?? null}
-                thresholds={thresholdsFor(fallback).endgame}
-              />
+              <span title={fallback ? "Season metrics; no event data yet" : undefined}>
+                <MetricCell
+                  value={src?.endgame ?? null}
+                  thresholds={thresholdsFor(fallback).endgame}
+                />
+              </span>
             );
           },
         },
@@ -1229,7 +1324,9 @@ export function Event() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       teamsMetricsMode,
+      eventTeamRows,
       aceRankByTeam,
+      eventRankByTeam,
       seasonRankByTeam,
       metricThresholds,
       seasonThresholds,
@@ -1240,7 +1337,22 @@ export function Event() {
 
   const rankingColumns = useMemo<Column<TeamRankingInfo>[]>(
     () => [
-      { key: "rank", header: "Rank", width: 70, sortValue: (r) => r.rank, render: (r) => r.rank },
+      {
+        key: "rank",
+        header: "Rank",
+        width: 88,
+        align: "right",
+        sortValue: (r) => r.rank,
+        render: (r) => formatRank(r.rank, eventTeamRows.length),
+      },
+      {
+        key: "acerank",
+        header: "ACE Rank",
+        width: 110,
+        align: "right",
+        sortValue: (r) => aceRankByTeam.get(r.team_number) ?? null,
+        render: (r) => formatRank(aceRankByTeam.get(r.team_number), eventTeamRows.length),
+      },
       {
         key: "num",
         header: "#",
@@ -1251,10 +1363,12 @@ export function Event() {
       {
         key: "team",
         header: "Team",
+        width: 310,
+        clip: true,
         sortValue: (r) => nicknameOf(r.team_number).toLowerCase(),
         exportValue: (r) => nicknameOf(r.team_number),
         render: (r) => (
-          <Group gap="sm" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap" maw={290} style={{ minWidth: 0 }}>
             <TeamAvatar teamNumber={r.team_number} size={28} radius={6} bordered />
             <TeamName teamNumber={r.team_number} withNumber={false} year={year ?? undefined} />
           </Group>
@@ -1312,25 +1426,30 @@ export function Event() {
           />
         ),
       },
-      {
-        key: "acerank",
-        header: "ACE Rank",
-        width: 90,
-        align: "center",
-        sortValue: (r) => aceRankByTeam.get(r.team_number) ?? null,
-        render: (r) => {
-          const rk = aceRankByTeam.get(r.team_number);
-          return rk ? `#${rk}` : "-";
-        },
-      },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [perfFullByTeam, metricThresholds, aceRankByTeam, year, searchIdx],
+    [perfFullByTeam, metricThresholds, aceRankByTeam, eventTeamRows.length, year, searchIdx],
   );
 
   type SosRow = (typeof sosRows)[number];
   const sosColumns = useMemo<Column<SosRow>[]>(
     () => [
+      {
+        key: "eventRank",
+        header: "Rank",
+        width: 88,
+        align: "right",
+        sortValue: (r) => eventRankByTeam.get(r.teamNumber) ?? null,
+        render: (r) => formatRank(eventRankByTeam.get(r.teamNumber), eventTeamRows.length),
+      },
+      {
+        key: "aceRank",
+        header: "ACE Rank",
+        width: 110,
+        align: "right",
+        sortValue: (r) => aceRankByTeam.get(r.teamNumber) ?? null,
+        render: (r) => formatRank(aceRankByTeam.get(r.teamNumber), eventTeamRows.length),
+      },
       {
         key: "num",
         header: "#",
@@ -1341,16 +1460,46 @@ export function Event() {
       {
         key: "team",
         header: "Team",
+        width: 310,
+        clip: true,
         sortValue: (r) => nicknameOf(r.teamNumber).toLowerCase(),
         exportValue: (r) => nicknameOf(r.teamNumber),
         render: (r) => (
-          <Group gap="sm" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap" maw={290} style={{ minWidth: 0 }}>
             <TeamAvatar teamNumber={r.teamNumber} size={28} radius={6} bordered />
             <TeamName teamNumber={r.teamNumber} withNumber={false} year={year ?? undefined} />
           </Group>
         ),
       },
       { key: "sos", header: "SoS", width: 80, sortValue: (r) => r.sos, render: (r) => formatNumber(r.sos, 2) },
+      {
+        key: "difficulty",
+        header: "Difficulty",
+        width: 90,
+        sortValue: (r) => r.difficulty,
+        render: (r) => formatNumber(r.difficulty, 2),
+      },
+      {
+        key: "xwins",
+        header: "Exp. wins",
+        width: 90,
+        sortValue: (r) => r.expectedWins,
+        render: (r) => formatNumber(r.expectedWins, 1),
+      },
+      {
+        key: "awins",
+        header: "Qual wins",
+        width: 90,
+        sortValue: (r) => r.actualWins,
+        render: (r) => (r.actualWins == null ? "—" : r.actualWins),
+      },
+      {
+        key: "luck",
+        header: "Wins vs exp.",
+        width: 110,
+        sortValue: (r) => r.luck,
+        render: (r) => (r.luck == null ? "—" : `${r.luck > 0 ? "+" : ""}${r.luck.toFixed(1)}`),
+      },
       {
         key: "ace",
         header: "Event ACE",
@@ -1418,7 +1567,7 @@ export function Event() {
       { key: "count", header: "Matches", width: 90, align: "center", sortValue: (r) => r.count, render: (r) => r.count },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eventKey, year, searchIdx, metricThresholds],
+    [eventKey, year, searchIdx, metricThresholds, eventRankByTeam, aceRankByTeam, eventTeamRows.length],
   );
 
   // Group awards by name, de-duplicating repeated (award, team) rows that the
@@ -1537,17 +1686,23 @@ export function Event() {
 
       <Tabs value={tab} onChange={(val) => setSearchParams(val ? { tab: val } : {})} keepMounted={false}>
         <Tabs.List>
-          <Tabs.Tab value="teams">Teams</Tabs.Tab>
+          <Tabs.Tab value="teams">
+            {teamsQuery.isLoading
+              ? "Teams"
+              : `Teams (${(teamsQuery.data?.teams?.length || eventTeamRows.length).toLocaleString()})`}
+          </Tabs.Tab>
           <Tabs.Tab value="metrics">Metrics</Tabs.Tab>
           <Tabs.Tab value="bubble">Bubble</Tabs.Tab>
           <Tabs.Tab value="matches">Matches</Tabs.Tab>
+          <Tabs.Tab value="rp">Ranking points</Tabs.Tab>
+          <Tabs.Tab value="sim">Simulation</Tabs.Tab>
           <Tabs.Tab value="sos">SoS</Tabs.Tab>
           <Tabs.Tab value="rankings">Rankings</Tabs.Tab>
           <Tabs.Tab value="awards">Awards</Tabs.Tab>
         </Tabs.List>
 
         <Tabs.Panel value="teams" pt="md">
-          {teamsQuery.isLoading || perfsQuery.isLoading || seasonQuery.isLoading ? (
+          {teamsQuery.isLoading || perfsQuery.isLoading || seasonQuery.isLoading || rankingsQuery.isLoading ? (
             <LoadingState />
           ) : eventTeamRows.length === 0 ? (
             <EmptyState>No teams listed for this event yet.</EmptyState>
@@ -1563,9 +1718,11 @@ export function Event() {
                   ]}
                 />
                 <Text size="sm" c="dimmed" maw={520}>
-                  {teamsMetricsMode === "event"
-                    ? "All columns are this event’s metrics. If a team has no event data yet, season metrics are shown with a “season” tag."
-                    : `All columns are full ${year ?? ""} season metrics (same scale as the leaderboard).`}
+                  {teamsMetricsMode === "season" || eventTeamRows.every((row) => !row.event)
+                    ? `All columns are full ${year ?? ""} season metrics (same scale as the leaderboard).`
+                    : eventTeamRows.some((row) => !row.event && row.season)
+                      ? "Teams without event metrics show season metrics, marked Season under the team name."
+                      : "All columns are this event’s metrics."}
                 </Text>
               </Group>
               <AceLegend />
@@ -1627,8 +1784,9 @@ export function Event() {
               </Text>
             </Group>
             {(metricsMode === "season"
-              ? seasonQuery.isLoading
+              ? seasonQuery.isLoading || rankingsQuery.isLoading
               : perfsQuery.isLoading ||
+                rankingsQuery.isLoading ||
                 (metricsMode === "event" && seasonQuery.isLoading) ||
                 (metricsMode === "match" && matchesQuery.isLoading)) ? (
               <LoadingState />
@@ -1646,7 +1804,7 @@ export function Event() {
                     dir: "desc",
                   }}
                   minWidth={
-                    metricsMode === "match" ? 1200 : metricsMode === "season" ? 820 : 800
+                    metricsMode === "match" ? 1380 : metricsMode === "season" ? 960 : 980
                   }
                   stickyHeader
                   defaultPageSize={25}
@@ -1681,8 +1839,8 @@ export function Event() {
                 />
                 <Text size="xs" c="dimmed">
                   {bubbleMode === "event"
-                    ? "Metrics earned at this event. Rank is event ACE rank."
-                    : `Full ${year ?? ""} season metrics. Rank is global rank.`}
+                    ? "Metrics earned at this event. ACE Rank is this event’s ACE order."
+                    : `Full ${year ?? ""} season metrics. Global Rank is the worldwide season rank.`}
                 </Text>
               </Group>
               <TeamBubbleChart
@@ -1695,14 +1853,48 @@ export function Event() {
                 defaultX="auto"
                 defaultY="teleop"
                 metrics={["ace", "auto", "teleop", "endgame", "rank"]}
-                rankLabel={bubbleMode === "season" ? "Global rank" : "ACE rank"}
+                rankLabel={bubbleMode === "season" ? "Global Rank" : "ACE Rank"}
               />
             </Stack>
           )}
         </Tabs.Panel>
 
+        <Tabs.Panel value="rp" pt="md">
+          {matchesQuery.isLoading || rankingsQuery.isLoading || perfsQuery.isLoading ? (
+            <LoadingState />
+          ) : (
+            <EventRpPanel
+              eventKey={eventKey}
+              year={year}
+              matches={matchesQuery.data?.matches ?? []}
+              teamNumbers={(teamsQuery.data?.teams ?? []).map((t) => t.team_number)}
+              names={matchesQuery.data?.rp_names}
+              nicknameOf={nicknameOf}
+              teamCount={eventTeamRows.length}
+              eventRankByTeam={eventRankByTeam}
+              aceRankByTeam={aceRankByTeam}
+            />
+          )}
+        </Tabs.Panel>
+
+        <Tabs.Panel value="sim" pt="md">
+          {matchesQuery.isLoading || rankingsQuery.isLoading || perfsQuery.isLoading ? (
+            <LoadingState />
+          ) : (
+            <EventSimPanel
+              eventKey={eventKey}
+              year={year ?? 0}
+              matches={matchesQuery.data?.matches ?? []}
+              teamNumbers={(teamsQuery.data?.teams ?? []).map((t) => t.team_number)}
+              teamCount={eventTeamRows.length}
+              eventRankByTeam={eventRankByTeam}
+              aceRankByTeam={aceRankByTeam}
+            />
+          )}
+        </Tabs.Panel>
+
           <Tabs.Panel value="sos" pt="md">
-            {matchesQuery.isLoading || perfsQuery.isLoading ? (
+            {matchesQuery.isLoading || perfsQuery.isLoading || rankingsQuery.isLoading ? (
               <LoadingState />
             ) : sosRows.length === 0 ? (
               <EmptyState>
@@ -1712,8 +1904,10 @@ export function Event() {
             ) : (
               <Stack gap="sm">
                 <Text size="sm" c="dimmed">
-                  SoS = mean predicted win probability for a team's alliance across its
-                  qualification matches. Higher = an easier draw.
+                  SoS is the mean predicted win probability for a team&apos;s alliance across its
+                  qualification matches. Higher means an easier draw. Difficulty is the complement.
+                  Expected wins add those probabilities. Wins vs expected is actual qualification
+                  wins minus expected wins.
                 </Text>
                 <AceLegend />
                 <DataTable
@@ -1721,7 +1915,7 @@ export function Event() {
                   columns={sosColumns}
                   getRowKey={(r) => r.teamNumber}
                   initialSort={{ key: "sos", dir: "desc" }}
-                  minWidth={1180}
+                  minWidth={1380}
                   stickyHeader
                   defaultPageSize={50}
                   exportFileName={`${eventKey}-strength-of-schedule`}
@@ -1770,6 +1964,7 @@ export function Event() {
                   title="Qualification Matches"
                   matches={qualMatches}
                   aceByTeam={perfByTeam}
+                  rpNames={matchesQuery.data?.rp_names}
                 />
               ) : null}
               {playoffMatches.length > 0 ? (
@@ -1778,6 +1973,7 @@ export function Event() {
                   title="Playoff Matches"
                   matches={playoffMatches}
                   aceByTeam={perfByTeam}
+                  rpNames={matchesQuery.data?.rp_names}
                 />
               ) : null}
             </Stack>
@@ -1801,7 +1997,7 @@ export function Event() {
                   columns={rankingColumns}
                   getRowKey={(r) => r.team_number}
                   initialSort={{ key: "rank", dir: "asc" }}
-                  minWidth={1080}
+                  minWidth={1180}
                   stickyHeader
                   defaultPageSize={50}
                   exportFileName={`${eventKey}-rankings`}

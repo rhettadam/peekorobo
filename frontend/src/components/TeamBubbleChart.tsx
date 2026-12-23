@@ -60,7 +60,7 @@ const METRIC_LABEL: Record<BubbleMetricKey, string> = {
   wins: "Wins",
   losses: "Losses",
   winRate: "Win rate",
-  rank: "ACE rank",
+  rank: "ACE Rank",
 };
 
 const ALL_METRICS: BubbleMetricKey[] = [
@@ -77,7 +77,7 @@ const ALL_METRICS: BubbleMetricKey[] = [
 const PRESETS: Array<{ id: string; label: string; x: BubbleMetricKey; y: BubbleMetricKey }> = [
   { id: "phases", label: "Auto vs Teleop", x: "auto", y: "teleop" },
   { id: "end", label: "Teleop vs Endgame", x: "teleop", y: "endgame" },
-  { id: "ace-rank", label: "ACE vs Rank", x: "ace", y: "rank" },
+  { id: "ace-rank", label: "ACE vs ACE Rank", x: "ace", y: "rank" },
   { id: "wins", label: "ACE vs Wins", x: "wins", y: "ace" },
 ];
 
@@ -134,7 +134,7 @@ interface TeamBubbleChartProps {
   metrics?: BubbleMetricKey[];
   height?: number;
   aceThresholds?: PercentileThresholds;
-  /** Override axis label for the rank metric (e.g. "Global rank" vs "ACE rank"). */
+  /** Override axis label for the rank metric (e.g. "Global Rank" vs "ACE Rank"). */
   rankLabel?: string;
 }
 
@@ -188,8 +188,11 @@ export function TeamBubbleChart({
   );
 
   const presets = useMemo(
-    () => PRESETS.filter((p) => available.includes(p.x) && available.includes(p.y)),
-    [available],
+    () =>
+      PRESETS.filter((p) => available.includes(p.x) && available.includes(p.y)).map((p) =>
+        p.id === "ace-rank" && rankLabel ? { ...p, label: `ACE vs ${rankLabel}` } : p,
+      ),
+    [available, rankLabel],
   );
 
   const { points, highlightPoints, medX, medY } = useMemo(() => {

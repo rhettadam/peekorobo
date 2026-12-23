@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Anchor,
   Badge,
@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   Group,
+  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -14,19 +15,22 @@ import {
 } from "@mantine/core";
 import { BarChart, ScatterChart } from "@mantine/charts";
 import { IconBook, IconBrandYoutube, IconPlayerPlay } from "@tabler/icons-react";
-import { useLeaderboard, useSearchIndex } from "../api/queries";
+import { Link } from "react-router-dom";
+import { useEventInsights, useEvents, useSeasonInsights } from "../api/queries";
 import { ErrorState, LoadingState } from "./StateWrappers";
-import { AceLegend } from "./AceLegend";
-import { MetricCell } from "./MetricCell";
+import { InsightBoard } from "./InsightBoard";
 import { TeamName } from "./TeamName";
-import { TeamAvatar } from "./TeamAvatar";
-import { DataTable, type Column } from "./DataTable";
 import { gameLogo } from "../lib/assets";
-import { isDemoTeam } from "../lib/constants";
-import { computePercentiles } from "../lib/epa";
 import { formatNumber } from "../lib/format";
 import { gameLogoBannerStyle, useGameLogoColors } from "../lib/gameLogoColors";
-import type { FrcGameInfo } from "../types/api";
+import type {
+  AllianceInsightRow,
+  FrcGameInfo,
+  MatchInsightRow,
+  SeasonTeamPoint,
+  TeamMetricRow,
+  UpsetInsightRow,
+} from "../types/api";
 
 function youtubeId(url: string | null | undefined): string | null {
   if (!url || url === "#") return null;
@@ -37,16 +41,6 @@ function youtubeId(url: string | null | undefined): string | null {
   const embed = url.match(/embed\/([^?&]+)/);
   if (embed) return embed[1];
   return url.includes("/") || url.includes("=") ? null : url;
-}
-
-function quantile(sorted: number[], p: number): number {
-  if (sorted.length === 0) return 0;
-  const rank = (p / 100) * (sorted.length - 1);
-  const low = Math.floor(rank);
-  const high = Math.ceil(rank);
-  if (low === high) return sorted[low];
-  const frac = rank - low;
-  return sorted[low] * (1 - frac) + sorted[high] * frac;
 }
 
 function StatCard({ label, value }: { label: string; value: string }) {
@@ -86,44 +80,59 @@ function ChartCard({
   );
 }
 
-function buildHistogram(values: number[]): Array<{ bucket: string; Teams: number }> {
+function buildHistogram(values: number[], bucketSize?: number): Array<{ bucket: string; Teams: number }> {
   if (values.length === 0) return [];
   const sorted = [...values].sort((a, b) => a - b);
   const max = sorted[sorted.length - 1];
-  const bucketSize = Math.max(3, Math.ceil(max / 12 / 5) * 5);
+  const size = bucketSize ?? Math.max(3, Math.ceil(max / 12 / 5) * 5);
   const buckets = new Map<number, number>();
   for (const v of values) {
-    const b = Math.floor(v / bucketSize) * bucketSize;
+    const b = Math.floor(v / size) * size;
     buckets.set(b, (buckets.get(b) ?? 0) + 1);
   }
   return [...buckets.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([start, count]) => ({ bucket: `${start}-${start + bucketSize}`, Teams: count }));
+    .map(([start, count]) => ({ bucket: `${start}-${start + size}`, Teams: count }));
 }
 
-interface SeasonTeamRow {
-  teamNumber: number;
-  ace: number | null;
-  auto: number | null;
-  teleop: number | null;
-  endgame: number | null;
-  wins: number | null;
-  losses: number | null;
-  ties: number | null;
-  rankGlobal: number | null;
+function teamList(teams: number[], year: number) {
+  return (
+    <Group gap={6} wrap="nowrap">
+      {teams.map((team) => (
+        <TeamName key={team} teamNumber={team} numberOnly year={year} />
+      ))}
+    </Group>
+  );
 }
 
-function metricStats(values: number[]) {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const sum = sorted.reduce((a, b) => a + b, 0);
-  return {
-    count: sorted.length,
-    mean: sum / sorted.length,
-    median: quantile(sorted, 50),
-    p90: quantile(sorted, 90),
-    max: sorted[sorted.length - 1],
-  };
+function matchLink(row: { event_key: string; match_key: string; event_name: string; label: string }) {
+  return (
+    <Stack gap={0}>
+      <Anchor component={Link} to={`/match/${row.event_key}/${row.match_key}`} size="sm">
+        {row.label}
+      </Anchor>
+      <Text size="xs" c="dimmed" lineClamp={1}>
+        {row.event_name}
+      </Text>
+    </Stack>
+  );
+}
+
+const METRICS = [
+  { value: "ace", label: "ACE" },
+  { value: "auto", label: "Auto" },
+  { value: "teleop", label: "Teleop" },
+  { value: "endgame", label: "Endgame" },
+  { value: "win_rate", label: "Win rate" },
+  { value: "matches", label: "Matches played" },
+  { value: "team_number", label: "Team number" },
+] as const;
+
+type MetricKey = (typeof METRICS)[number]["value"];
+
+function metricValue(team: SeasonTeamPoint, key: MetricKey): number | null {
+  const value = team[key];
+  return typeof value === "number" ? value : null;
 }
 
 interface SeasonGameHeroProps {
@@ -313,265 +322,438 @@ interface InsightsSeasonPanelProps {
   game: FrcGameInfo | null;
 }
 
-/** Rich per-season insights: game info, distributions, scatters, full leaderboard. */
+/** Season insights: match records, team leaders, places, charts, and prediction splits. */
 export function InsightsSeasonPanel({ year, game }: InsightsSeasonPanelProps) {
-  const leaderboard = useLeaderboard(year);
-  const { data: searchIdx } = useSearchIndex();
-  const nicknameOf = (tn: number) => searchIdx?.teams[String(tn)]?.nickname ?? "";
+  const insights = useSeasonInsights(year);
+  const eventInsights = useEventInsights(year);
+  const eventsQuery = useEvents(year);
+  const [xMetric, setXMetric] = useState<MetricKey>("auto");
+  const [yMetric, setYMetric] = useState<MetricKey>("teleop");
   const videoId = youtubeId(game?.video);
+  const eventName = (key: string) =>
+    eventsQuery.data?.events.find((event) => event.event_key === key)?.event_data.name ?? key;
 
-  const rows = useMemo<SeasonTeamRow[]>(() => {
-    const data = leaderboard.data ?? [];
-    return data
-      .filter((tp) => !isDemoTeam(tp.team_number))
-      .map((tp) => {
-        const p = tp.team_perfs[0];
-        return {
-          teamNumber: tp.team_number,
-          ace: p?.ace ?? null,
-          auto: p?.auto ?? null,
-          teleop: p?.teleop ?? null,
-          endgame: p?.endgame ?? null,
-          wins: p?.wins ?? null,
-          losses: p?.losses ?? null,
-          ties: p?.ties ?? null,
-          rankGlobal: p?.rank_global ?? null,
-        };
+  const data = insights.data;
+  const teams = data?.teams ?? [];
+
+  const charts = useMemo(() => {
+    const ace = teams.map((t) => t.ace).filter((v): v is number => v != null);
+    const matches = teams.map((t) => t.matches).filter((v) => v > 0);
+    const winRates = teams.map((t) => t.win_rate).filter((v): v is number => v != null);
+    const strength = teams
+      .filter((t) => t.ace != null)
+      .map((t) => ({ team: t.team_number, ace: t.ace as number }));
+    const compare = teams
+      .map((t) => {
+        const x = metricValue(t, xMetric);
+        const y = metricValue(t, yMetric);
+        return x == null || y == null ? null : { x, y };
       })
-      .filter((r) => r.ace !== null);
-  }, [leaderboard.data]);
-
-  const thresholds = useMemo(
-    () => ({
-      ace: computePercentiles(rows.map((r) => r.ace)),
-      auto: computePercentiles(rows.map((r) => r.auto)),
-      teleop: computePercentiles(rows.map((r) => r.teleop)),
-      endgame: computePercentiles(rows.map((r) => r.endgame)),
-    }),
-    [rows],
-  );
-
-  const aceStats = useMemo(() => metricStats(rows.map((r) => r.ace!)), [rows]);
-
-  const aceHistogram = useMemo(() => buildHistogram(rows.map((r) => r.ace!)), [rows]);
-  const autoHistogram = useMemo(
-    () => buildHistogram(rows.map((r) => r.auto).filter((v): v is number => v != null)),
-    [rows],
-  );
-  const teleopHistogram = useMemo(
-    () => buildHistogram(rows.map((r) => r.teleop).filter((v): v is number => v != null)),
-    [rows],
-  );
-  const endgameHistogram = useMemo(
-    () => buildHistogram(rows.map((r) => r.endgame).filter((v): v is number => v != null)),
-    [rows],
-  );
-
-  const phaseMeans = useMemo(() => {
-    const avg = (key: keyof Pick<SeasonTeamRow, "auto" | "teleop" | "endgame">) => {
-      const vals = rows.map((r) => r[key]).filter((v): v is number => v != null);
-      return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+      .filter((p): p is { x: number; y: number } => p != null);
+    return {
+      ace: buildHistogram(ace),
+      matches: buildHistogram(matches, 5),
+      winRate: buildHistogram(winRates, 10),
+      strength,
+      compare,
     };
-    return [
-      { phase: "Auto", Score: Number(avg("auto").toFixed(1)) },
-      { phase: "Teleop", Score: Number(avg("teleop").toFixed(1)) },
-      { phase: "Endgame", Score: Number(avg("endgame").toFixed(1)) },
-    ];
-  }, [rows]);
+  }, [teams, xMetric, yMetric]);
 
-  const phaseScatter = useMemo(
-    () =>
-      rows
-        .filter((r) => r.auto != null && r.teleop != null)
-        .map((r) => ({
-          auto: r.auto!,
-          teleop: r.teleop!,
-        })),
-    [rows],
-  );
+  if (insights.isLoading) return <LoadingState label={`Loading ${year} insights...`} />;
+  if (insights.error) return <ErrorState error={insights.error} />;
+  if (!data) return <Text c="dimmed">No insights available for {year}.</Text>;
 
-  const teamColumns = useMemo<Column<SeasonTeamRow>[]>(
-    () => [
-      {
-        key: "rank",
-        header: "#",
-        width: 50,
-        render: (_r, i) => i + 1,
-      },
-      {
-        key: "num",
-        header: "Team",
-        width: 80,
-        sortValue: (r) => r.teamNumber,
-        render: (r) => <TeamName teamNumber={r.teamNumber} numberOnly year={year} />,
-      },
-      {
-        key: "team",
-        header: "Name",
-        sortValue: (r) => nicknameOf(r.teamNumber).toLowerCase(),
-        exportValue: (r) => nicknameOf(r.teamNumber),
-        render: (r) => (
-          <Group gap="sm" wrap="nowrap">
-            <TeamAvatar teamNumber={r.teamNumber} size={28} radius={6} bordered />
-            <TeamName teamNumber={r.teamNumber} withNumber={false} year={year} />
-          </Group>
-        ),
-      },
-      {
-        key: "globalRank",
-        header: "Global",
-        width: 80,
-        align: "right",
-        sortValue: (r) => r.rankGlobal,
-        render: (r) => (r.rankGlobal != null ? r.rankGlobal.toLocaleString() : "—"),
-      },
-      {
-        key: "record",
-        header: "W-L-T",
-        width: 90,
-        sortValue: (r) => r.wins,
-        render: (r) =>
-          r.wins != null ? `${r.wins}-${r.losses ?? 0}-${r.ties ?? 0}` : "—",
-      },
-      {
-        key: "ace",
-        header: "ACE",
-        width: 80,
-        sortValue: (r) => r.ace,
-        render: (r) => <MetricCell value={r.ace} thresholds={thresholds.ace} />,
-      },
-      {
-        key: "auto",
-        header: "Auto",
-        width: 72,
-        sortValue: (r) => r.auto,
-        render: (r) => <MetricCell value={r.auto} thresholds={thresholds.auto} />,
-      },
-      {
-        key: "teleop",
-        header: "Teleop",
-        width: 72,
-        sortValue: (r) => r.teleop,
-        render: (r) => <MetricCell value={r.teleop} thresholds={thresholds.teleop} />,
-      },
-      {
-        key: "endgame",
-        header: "End",
-        width: 72,
-        sortValue: (r) => r.endgame,
-        render: (r) => <MetricCell value={r.endgame} thresholds={thresholds.endgame} />,
-      },
-    ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [thresholds, year, searchIdx],
-  );
+  const pred = data.predictions.summary;
+  const foulNote = data.foul_data
+    ? "No-foul scores subtract foul and adjustment points awarded to that alliance."
+    : "Foul breakdowns are unavailable for this season, so no-foul tables are empty.";
 
-  if (leaderboard.isLoading) return <LoadingState label={`Loading ${year} insights...`} />;
-  if (leaderboard.error) return <ErrorState error={leaderboard.error} />;
-  if (!aceStats) {
-    return <Text c="dimmed">No ACE data available for {year}.</Text>;
-  }
+  const matchColumns = (score: (row: MatchInsightRow) => string) => [
+    { key: "match", header: "Match", render: (row: MatchInsightRow) => matchLink(row) },
+    {
+      key: "alliances",
+      header: "Alliances",
+      render: (row: MatchInsightRow) => (
+        <Stack gap={2}>
+          {teamList(row.red_teams, year)}
+          {teamList(row.blue_teams, year)}
+        </Stack>
+      ),
+    },
+    { key: "score", header: "Score", align: "right" as const, render: (row: MatchInsightRow) => score(row) },
+  ];
+
+  const allianceColumns = (score: (row: AllianceInsightRow) => string) => [
+    { key: "match", header: "Match", render: (row: AllianceInsightRow) => matchLink(row) },
+    { key: "teams", header: "Alliance", render: (row: AllianceInsightRow) => teamList(row.teams, year) },
+    { key: "score", header: "Score", align: "right" as const, render: (row: AllianceInsightRow) => score(row) },
+  ];
+
+  const teamColumns = (header: string, format: (row: TeamMetricRow) => string) => [
+    {
+      key: "team",
+      header: "Team",
+      render: (row: TeamMetricRow) => <TeamName teamNumber={row.team_number} year={year} />,
+    },
+    {
+      key: "value",
+      header,
+      align: "right" as const,
+      render: (row: TeamMetricRow) => (
+        <Stack gap={0} align="flex-end">
+          <Text fw={700} size="sm">
+            {format(row)}
+          </Text>
+          {row.detail ? (
+            <Text size="xs" c="dimmed">
+              {row.detail}
+            </Text>
+          ) : null}
+        </Stack>
+      ),
+    },
+  ];
 
   return (
     <Stack gap="lg">
       <SeasonGameHero year={year} game={game} videoId={videoId} />
 
       <Stack gap="xs">
-        <Title order={3}>{year} Season at a Glance</Title>
+        <Title order={3}>{year} season</Title>
         <Text size="sm" c="dimmed">
-          {aceStats.count.toLocaleString()} teams with ACE ratings this season.
+          Official matches only. Offseason and preseason are left out of the records below. {foulNote}
         </Text>
       </Stack>
 
       <SimpleGrid cols={{ base: 2, sm: 3, md: 6 }} spacing="sm">
-        <StatCard label="Teams" value={aceStats.count.toLocaleString()} />
-        <StatCard label="Mean ACE" value={formatNumber(aceStats.mean)} />
-        <StatCard label="Median ACE" value={formatNumber(aceStats.median)} />
-        <StatCard label="90th pct ACE" value={formatNumber(aceStats.p90)} />
-        <StatCard label="Max ACE" value={formatNumber(aceStats.max)} />
+        <StatCard label="Official matches" value={data.official_matches.toLocaleString()} />
+        <StatCard label="Rated teams" value={teams.length.toLocaleString()} />
+        <StatCard label="Winner accuracy" value={pred.pct != null ? `${pred.pct.toFixed(1)}%` : "—"} />
+        <StatCard label="Brier score" value={pred.brier != null ? pred.brier.toFixed(3) : "—"} />
+        <StatCard label="Upset rate" value={pred.upset_pct != null ? `${pred.upset_pct.toFixed(1)}%` : "—"} />
+        <StatCard
+          label="District / regional ACE"
+          value={`${formatNumber(data.district.mean_ace, 1)} / ${formatNumber(data.regional.mean_ace, 1)}`}
+        />
       </SimpleGrid>
 
-      <SimpleGrid cols={{ base: 1, md: 2, lg: 4 }} spacing="md">
-        <ChartCard title="ACE distribution">
+      <Title order={3}>Match records</Title>
+      <div className="insight-grid">
+        <InsightBoard
+          title="Highest combined scores"
+          subtitle="Red plus blue, fouls included"
+          rows={data.combined_scores}
+          columns={matchColumns((row) => `${row.red_score}–${row.blue_score} (${row.combined})`)}
+        />
+        <InsightBoard
+          title="Highest combined scores, no fouls"
+          subtitle="Same matches with foul points removed"
+          rows={data.combined_scores_nofoul}
+          columns={matchColumns((row) => formatNumber(row.combined_nofoul, 0))}
+          empty={foulNote}
+        />
+        <InsightBoard
+          title="Highest alliance scores"
+          subtitle="One alliance, fouls included"
+          rows={data.alliance_scores}
+          columns={allianceColumns((row) => String(row.score))}
+        />
+        <InsightBoard
+          title="Highest alliance scores, no fouls"
+          subtitle="One alliance with foul points removed"
+          rows={data.alliance_scores_nofoul}
+          columns={allianceColumns((row) => formatNumber(row.nofoul, 0))}
+          empty={foulNote}
+        />
+        <InsightBoard
+          title="Highest losing scores"
+          subtitle="Alliances that scored a lot and still lost"
+          rows={data.losing_scores}
+          columns={allianceColumns((row) => `${row.score} lost to ${row.opponent_score}`)}
+        />
+        <InsightBoard
+          title="Biggest blowouts"
+          subtitle="Largest winning margin"
+          rows={data.blowouts}
+          columns={matchColumns((row) => `${row.margin} (${row.red_score}–${row.blue_score})`)}
+        />
+        <InsightBoard
+          title="Biggest upsets"
+          subtitle="Favorites that lost, ranked by how sure the prediction was"
+          rows={data.upsets}
+          columns={[
+            { key: "match", header: "Match", render: (row: UpsetInsightRow) => matchLink(row) },
+            {
+              key: "favorite",
+              header: "Favorite",
+              render: (row: UpsetInsightRow) =>
+                `${row.favorite} ${(row.favorite_prob * 100).toFixed(1)}%`,
+            },
+            {
+              key: "score",
+              header: "Score",
+              align: "right",
+              render: (row: UpsetInsightRow) => `${row.red_score}–${row.blue_score}`,
+            },
+          ]}
+        />
+      </div>
+
+      <Title order={3}>Team leaders</Title>
+      <div className="insight-grid">
+        <InsightBoard title="Highest ACE" rows={data.ace} columns={teamColumns("ACE", (row) => formatNumber(row.value, 1))} />
+        <InsightBoard title="Highest auto" rows={data.auto} columns={teamColumns("Auto", (row) => formatNumber(row.value, 1))} />
+        <InsightBoard title="Highest teleop" rows={data.teleop} columns={teamColumns("Teleop", (row) => formatNumber(row.value, 1))} />
+        <InsightBoard title="Highest endgame" rows={data.endgame} columns={teamColumns("Endgame", (row) => formatNumber(row.value, 1))} />
+        <InsightBoard
+          title="Most wins"
+          subtitle="Teams with at least 10 official matches"
+          rows={data.most_wins}
+          columns={teamColumns("Wins", (row) => String(row.value))}
+        />
+        <InsightBoard
+          title="Best win rate"
+          subtitle="Teams with at least 10 official matches"
+          rows={data.best_win_rate}
+          columns={teamColumns("Win rate", (row) => `${row.value.toFixed(1)}%`)}
+        />
+        <InsightBoard
+          title="Most losses"
+          subtitle="Teams with at least 10 official matches"
+          rows={data.most_losses}
+          columns={teamColumns("Losses", (row) => String(row.value))}
+        />
+        <InsightBoard
+          title="Win rate most above prediction"
+          subtitle="Actual win rate minus average predicted win chance"
+          rows={data.above_prediction}
+          columns={teamColumns("Gap", (row) => `+${row.value.toFixed(1)}`)}
+        />
+        <InsightBoard
+          title="Win rate most below prediction"
+          subtitle="Teams that won less often than ACE expected"
+          rows={data.below_prediction}
+          columns={teamColumns("Gap", (row) => row.value.toFixed(1))}
+        />
+        <InsightBoard
+          title="Most blue banners"
+          subtitle="Winner, Impact, Chairman's, and Woodie Flowers awards this season"
+          rows={data.banners}
+          columns={teamColumns("Banners", (row) => String(row.value))}
+        />
+      </div>
+
+      <Title order={3}>Where the strength is</Title>
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+        <StatCard
+          label={`District teams (${data.district.teams.toLocaleString()})`}
+          value={`${formatNumber(data.district.mean_ace, 1)} ACE`}
+        />
+        <StatCard
+          label={`Regional teams (${data.regional.teams.toLocaleString()})`}
+          value={`${formatNumber(data.regional.mean_ace, 1)} ACE`}
+        />
+      </SimpleGrid>
+      <div className="insight-grid">
+        <InsightBoard
+          title="Strongest countries"
+          subtitle="Mean ACE of each country's top 10 teams, minimum 5 rated teams"
+          rows={data.countries}
+          columns={[
+            { key: "country", header: "Country", render: (row) => row.country },
+            { key: "teams", header: "Teams", align: "right", render: (row) => String(row.teams) },
+            { key: "ace", header: "Top 10 ACE", align: "right", render: (row) => formatNumber(row.mean_ace, 1) },
+            {
+              key: "best",
+              header: "Best team",
+              render: (row) => <TeamName teamNumber={row.best_team} year={year} />,
+            },
+          ]}
+        />
+        <ChartCard title="Where the best teams come from" subtitle="Countries of the top 50 ACE teams">
           <BarChart
-            h={220}
-            data={aceHistogram}
-            dataKey="bucket"
+            h={280}
+            data={data.best_team_origins.map((row) => ({ country: row.country, Teams: row.count }))}
+            dataKey="country"
             series={[{ name: "Teams", color: "peeko.6" }]}
             gridAxis="y"
           />
         </ChartCard>
-        <ChartCard title="Auto distribution">
-          <BarChart
-            h={220}
-            data={autoHistogram}
-            dataKey="bucket"
-            series={[{ name: "Teams", color: "blue.5" }]}
-            gridAxis="y"
-          />
-        </ChartCard>
-        <ChartCard title="Teleop distribution">
-          <BarChart
-            h={220}
-            data={teleopHistogram}
-            dataKey="bucket"
-            series={[{ name: "Teams", color: "orange.5" }]}
-            gridAxis="y"
-          />
-        </ChartCard>
-        <ChartCard title="Endgame distribution">
-          <BarChart
-            h={220}
-            data={endgameHistogram}
-            dataKey="bucket"
-            series={[{ name: "Teams", color: "green.5" }]}
-            gridAxis="y"
-          />
-        </ChartCard>
-      </SimpleGrid>
+      </div>
 
-      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
-        <ChartCard title="Phase averages" subtitle="Season mean score by period">
-          <BarChart
-            h={260}
-            data={phaseMeans}
-            dataKey="phase"
-            series={[{ name: "Score", color: "violet.5" }]}
-            gridAxis="y"
-          />
-        </ChartCard>
-        <ChartCard title="Auto vs Teleop" subtitle="Every rated team — spot scoring profiles">
-          {phaseScatter.length > 0 ? (
+      <Title order={3}>Charts</Title>
+      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+        <ChartCard title="Compare" subtitle="Pick any two season stats">
+          <Group gap="sm" mb="sm" grow>
+            <Select
+              label="X axis"
+              data={[...METRICS]}
+              value={xMetric}
+              onChange={(value) => value && setXMetric(value as MetricKey)}
+              allowDeselect={false}
+            />
+            <Select
+              label="Y axis"
+              data={[...METRICS]}
+              value={yMetric}
+              onChange={(value) => value && setYMetric(value as MetricKey)}
+              allowDeselect={false}
+            />
+          </Group>
+          {charts.compare.length > 0 ? (
             <ScatterChart
-              h={260}
-              data={[{ name: "Teams", color: "peeko.5", data: phaseScatter }]}
-              dataKey={{ x: "auto", y: "teleop" }}
-              xAxisLabel="Auto"
-              yAxisLabel="Teleop"
+              h={280}
+              data={[{ name: "Teams", color: "peeko.5", data: charts.compare }]}
+              dataKey={{ x: "x", y: "y" }}
+              xAxisLabel={METRICS.find((m) => m.value === xMetric)?.label}
+              yAxisLabel={METRICS.find((m) => m.value === yMetric)?.label}
               gridAxis="xy"
-              withTooltip
             />
           ) : (
             <Text size="sm" c="dimmed">
-              Not enough phase data.
+              Not enough data for this comparison.
             </Text>
           )}
         </ChartCard>
+        <ChartCard title="Strength by team number" subtitle="ACE against team number">
+          {charts.strength.length > 0 ? (
+            <ScatterChart
+              h={280}
+              data={[{ name: "Teams", color: "orange.5", data: charts.strength }]}
+              dataKey={{ x: "team", y: "ace" }}
+              xAxisLabel="Team"
+              yAxisLabel="ACE"
+              gridAxis="xy"
+            />
+          ) : (
+            <Text size="sm" c="dimmed">
+              No ACE data.
+            </Text>
+          )}
+        </ChartCard>
+        <ChartCard title="ACE distribution">
+          <BarChart h={240} data={charts.ace} dataKey="bucket" series={[{ name: "Teams", color: "peeko.6" }]} gridAxis="y" />
+        </ChartCard>
+        <ChartCard title="Matches played" subtitle="How many official matches teams played">
+          <BarChart h={240} data={charts.matches} dataKey="bucket" series={[{ name: "Teams", color: "blue.5" }]} gridAxis="y" />
+        </ChartCard>
+        <ChartCard title="Win rate distribution">
+          <BarChart h={240} data={charts.winRate} dataKey="bucket" series={[{ name: "Teams", color: "teal.5" }]} gridAxis="y" />
+        </ChartCard>
+        <ChartCard title="District vs regional" subtitle="Mean ACE this season">
+          <BarChart
+            h={240}
+            data={[
+              { group: "District", ACE: data.district.mean_ace ?? 0 },
+              { group: "Regional", ACE: data.regional.mean_ace ?? 0 },
+            ]}
+            dataKey="group"
+            series={[{ name: "ACE", color: "violet.5" }]}
+            gridAxis="y"
+          />
+        </ChartCard>
       </SimpleGrid>
 
+      <Title order={3}>Prediction accuracy</Title>
+      <Text size="sm" c="dimmed">
+        Share of official matches where ACE called the winner.
+      </Text>
+      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+        <ChartCard title="By week">
+          <BarChart
+            h={240}
+            data={data.predictions.by_week.map((row) => ({ label: row.label, Accuracy: row.pct ?? 0 }))}
+            dataKey="label"
+            series={[{ name: "Accuracy", color: "teal.5" }]}
+            gridAxis="y"
+            valueFormatter={(v) => `${v}%`}
+          />
+        </ChartCard>
+        <ChartCard title="By match type">
+          <BarChart
+            h={240}
+            data={data.predictions.by_comp_level.map((row) => ({ label: row.label, Accuracy: row.pct ?? 0 }))}
+            dataKey="label"
+            series={[{ name: "Accuracy", color: "violet.5" }]}
+            gridAxis="y"
+            valueFormatter={(v) => `${v}%`}
+          />
+        </ChartCard>
+        <ChartCard title="By event type">
+          <BarChart
+            h={260}
+            data={data.predictions.by_event_type.map((row) => ({ label: row.label, Accuracy: row.pct ?? 0 }))}
+            dataKey="label"
+            series={[{ name: "Accuracy", color: "pink.5" }]}
+            gridAxis="y"
+            valueFormatter={(v) => `${v}%`}
+          />
+        </ChartCard>
+        <ChartCard title="By country" subtitle="Event countries with at least 20 predicted matches">
+          <BarChart
+            h={260}
+            data={data.predictions.by_country.map((row) => ({ label: row.label, Accuracy: row.pct ?? 0 }))}
+            dataKey="label"
+            series={[{ name: "Accuracy", color: "orange.5" }]}
+            gridAxis="y"
+            valueFormatter={(v) => `${v}%`}
+          />
+        </ChartCard>
+      </SimpleGrid>
+      <div className="insight-grid">
+        <InsightBoard
+          title="Accuracy by district"
+          subtitle="District events with at least 10 predicted matches"
+          rows={data.predictions.by_district}
+          columns={[
+            { key: "district", header: "District", render: (row) => row.label },
+            { key: "matches", header: "Matches", align: "right", render: (row) => String(row.total) },
+            {
+              key: "pct",
+              header: "Accuracy",
+              align: "right",
+              render: (row) => (row.pct != null ? `${row.pct.toFixed(1)}%` : "—"),
+            },
+          ]}
+        />
+        <InsightBoard
+          title="Accuracy by country"
+          rows={data.predictions.by_country}
+          columns={[
+            { key: "country", header: "Country", render: (row) => row.label },
+            { key: "matches", header: "Matches", align: "right", render: (row) => String(row.total) },
+            {
+              key: "pct",
+              header: "Accuracy",
+              align: "right",
+              render: (row) => (row.pct != null ? `${row.pct.toFixed(1)}%` : "—"),
+            },
+          ]}
+        />
+      </div>
+
       <Stack gap="sm">
-        <Title order={3}>Season Leaderboard</Title>
-        <AceLegend />
-        <DataTable
-          data={rows}
-          columns={teamColumns}
-          getRowKey={(r) => r.teamNumber}
-          initialSort={{ key: "ace", dir: "desc" }}
-          minWidth={980}
-          stickyHeader
-          defaultPageSize={25}
-          pageSizeOptions={[10, 25, 50, 100]}
-          exportFileName={`peekorobo-insights-${year}`}
+        <Title order={3}>Strongest events</Title>
+        <Text size="sm" c="dimmed">
+          Events ranked by the highest event ACE. Top 8 and top 24 are the mean ACE of those slices of the field.
+        </Text>
+        <InsightBoard
+          title="Event ACE"
+          rows={[...(eventInsights.data?.events ?? [])].sort((a, b) => b.max_ace - a.max_ace)}
+          columns={[
+            {
+              key: "event",
+              header: "Event",
+              render: (row) => (
+                <Anchor component={Link} to={`/event/${row.event_key}`} size="sm">
+                  {eventName(row.event_key)}
+                </Anchor>
+              ),
+            },
+            { key: "max", header: "Max ACE", align: "right", render: (row) => formatNumber(row.max_ace, 1) },
+            { key: "top8", header: "Top 8", align: "right", render: (row) => formatNumber(row.top8_ace, 1) },
+            { key: "mean", header: "Mean", align: "right", render: (row) => formatNumber(row.mean_ace, 1) },
+          ]}
         />
       </Stack>
     </Stack>

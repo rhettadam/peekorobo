@@ -309,8 +309,8 @@ export function Duel() {
         year={year ?? undefined}
       />
 
-      <Card withBorder padding="sm" radius="md">
-        <Group gap="sm" align="flex-end" wrap="wrap">
+      <Card withBorder padding="sm" radius="md" className="filter-bar">
+        <Group gap="sm" align="flex-end" wrap="wrap" className="filter-bar-row">
           <TeamPicker
             label="Team A"
             value={teamA || null}
@@ -420,7 +420,13 @@ export function Duel() {
                 <Text size="sm">
                   Avg score {formatNumber(h2h.data.against.avg_a_score, 0)} – {formatNumber(h2h.data.against.avg_b_score, 0)}
                 </Text>
-                <Text size="sm" c="dimmed">
+                <Text
+                  size="sm"
+                  c="dimmed"
+                  truncate
+                  maw="60%"
+                  title={`${index?.teams[String(teamA)]?.nickname ?? teamA} vs ${index?.teams[String(teamB)]?.nickname ?? teamB}`}
+                >
                   {index?.teams[String(teamA)]?.nickname} vs {index?.teams[String(teamB)]?.nickname}
                 </Text>
               </Group>

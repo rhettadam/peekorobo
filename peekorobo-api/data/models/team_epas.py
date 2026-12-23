@@ -5,7 +5,8 @@ from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION, JSONB
 from sqlalchemy import INT, REAL, select, func
 from sqlalchemy.orm import Mapped, mapped_column, Session
 from data.db import Base
-from data.models.teams import Teams, _district_match
+from data.models.districts import TeamDistrict, district_id_for, team_district_map
+from data.models.teams import Teams
 from query.team_epas import TeamPerfRequest, TeamPerfResponse, TeamPerfInfo, TeamPerfListRequest, TeamPerfListResponse
 
 
@@ -82,11 +83,14 @@ def get_team_epa(db : Session, team_number : int, query: TeamPerfRequest) -> Tea
     stmt = select(TeamEpa).where(*where_args)
     result = db.scalars(stmt)
     perfs = list(map(from_db_row, result.all()))
+    districts = team_district_map(db, team_number, [perf.year for perf in perfs])
+    for perf in perfs:
+        perf.district_key = districts.get(perf.year)
     return TeamPerfResponse(team_number=team_number, team_perfs=perfs)
 
 def get_team_perfs_list(db: Session, query: TeamPerfListRequest) -> TeamPerfListResponse:
     stmt = select(TeamEpa).where(TeamEpa.year == query.year)
-    needs_teams_join = query.city or query.state_prov or query.country or query.district_key
+    needs_teams_join = query.city or query.state_prov or query.country
     if needs_teams_join:
         stmt = stmt.join(Teams, TeamEpa.team_number == Teams.team_number)
         if query.city:
@@ -95,10 +99,13 @@ def get_team_perfs_list(db: Session, query: TeamPerfListRequest) -> TeamPerfList
             stmt = stmt.where(func.lower(Teams.state_prov) == func.lower(query.state_prov))
         if query.country:
             stmt = stmt.where(func.lower(Teams.country) == func.lower(query.country))
-        if query.district_key:
-            cond = _district_match(Teams.district_key, query.district_key)
-            if cond is not None:
-                stmt = stmt.where(cond)
+    if query.district_key:
+        district_id = district_id_for(db, query.district_key)
+        if district_id:
+            stmt = stmt.join(
+                TeamDistrict,
+                (TeamDistrict.team_number == TeamEpa.team_number) & (TeamDistrict.year == TeamEpa.year),
+            ).where(func.upper(TeamDistrict.district_id) == district_id)
     # Fast "top N" path for the leaderboard preview: order by ACE descending
     # (nulls last) and return the top `limit` with no cursor. We sort by ACE
     # rather than rank_global because ranks aren't computed for the in-progress

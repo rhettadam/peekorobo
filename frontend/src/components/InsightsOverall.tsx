@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
-import { Badge, Card, Group, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+import { useState } from "react";
+import { Anchor, Card, Group, SegmentedControl, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import { AreaChart, BarChart, LineChart } from "@mantine/charts";
+import { Link } from "react-router-dom";
 import { useInsightsOverview } from "../api/queries";
 import { ErrorState, LoadingState } from "./StateWrappers";
 import { TeamAvatar } from "./TeamAvatar";
@@ -61,14 +63,14 @@ function LeaderBoard({
   unit: string;
 }) {
   const list = rows ?? [];
+  const [limit, setLimit] = useState("10");
+  const shown = list.slice(0, Number(limit));
   return (
     <Card withBorder padding="md" radius="md" h="100%">
-      <Group justify="space-between" mb="sm" wrap="nowrap">
+      <Group justify="space-between" mb="sm" wrap="wrap" gap="xs">
         <Text fw={700}>{title}</Text>
-        {list.length > 0 ? (
-          <Badge variant="light" color="gray" radius="sm">
-            Top {list.length}
-          </Badge>
+        {list.length > 10 ? (
+          <SegmentedControl size="xs" value={limit} onChange={setLimit} data={["10", "25", "50", "100"]} aria-label={`${title} row count`} />
         ) : null}
       </Group>
       {!list.length ? (
@@ -77,7 +79,7 @@ function LeaderBoard({
         </Text>
       ) : (
         <Stack gap={8}>
-          {list.map((r, i) => (
+          {shown.map((r, i) => (
             <Group key={r.team_number} gap="sm" wrap="nowrap" justify="space-between">
               <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
                 <Text fw={700} w={22} ta="right" c={i < 3 ? undefined : "dimmed"}>
@@ -112,14 +114,14 @@ function TeamupBoard({
   unit: string;
 }) {
   const list = rows ?? [];
+  const [limit, setLimit] = useState("10");
+  const shown = list.slice(0, Number(limit));
   return (
     <Card withBorder padding="md" radius="md" h="100%">
-      <Group justify="space-between" mb={subtitle ? 2 : "sm"} wrap="nowrap">
+      <Group justify="space-between" mb={subtitle ? 2 : "sm"} wrap="wrap" gap="xs">
         <Text fw={700}>{title}</Text>
-        {list.length > 0 ? (
-          <Badge variant="light" color="gray" radius="sm">
-            Top {list.length}
-          </Badge>
+        {list.length > 10 ? (
+          <SegmentedControl size="xs" value={limit} onChange={setLimit} data={["10", "25", "50", "100"]} aria-label={`${title} row count`} />
         ) : null}
       </Group>
       {subtitle ? (
@@ -133,7 +135,7 @@ function TeamupBoard({
         </Text>
       ) : (
         <Stack gap={10}>
-          {list.map((r, i) => (
+          {shown.map((r, i) => (
             <Group
               key={`${r.team_a}-${r.team_b}`}
               gap="sm"
@@ -244,6 +246,31 @@ export function InsightsOverall() {
         <StatCard label="Predicted matches" value={formatCompact(t.predicted_matches)} />
       </SimpleGrid>
 
+      {(data.district_regional ?? []).some((row) => row.district_ace != null || row.regional_ace != null) ? (
+        <ChartCard
+          title="District vs regional teams"
+          subtitle="Mean ACE of teams with a district, compared with teams that play regionals"
+        >
+          <LineChart
+            h={260}
+            data={(data.district_regional ?? []).map((row) => ({
+              year: String(row.year),
+              District: row.district_ace,
+              Regional: row.regional_ace,
+            }))}
+            dataKey="year"
+            series={[
+              { name: "District", color: "peeko.6" },
+              { name: "Regional", color: "blue.5" },
+            ]}
+            curveType="monotone"
+            withDots={false}
+            gridAxis="xy"
+            connectNulls
+          />
+        </ChartCard>
+      ) : null}
+
       <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
         <ChartCard title="Teams over time" subtitle="Distinct competing teams each season">
           <AreaChart
@@ -350,6 +377,65 @@ export function InsightsOverall() {
           />
         </ChartCard>
       </SimpleGrid>
+
+      <Card withBorder padding="md" radius="md">
+        <Text fw={700}>Season by season</Text>
+        <Text size="xs" c="dimmed" mb="sm">
+          Open a season to see its ACE field, phase profile, and the events that defined it.
+        </Text>
+        <Table striped highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Season</Table.Th>
+              <Table.Th ta="right">Matches scored</Table.Th>
+              <Table.Th ta="right">Winner accuracy</Table.Th>
+              <Table.Th ta="right">Brier</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {[...predictionAccuracy].sort((a, b) => b.year - a.year).map((row) => (
+              <Table.Tr key={row.year}>
+                <Table.Td>
+                  <Anchor component={Link} to={`/insights/${row.year}`} size="sm">
+                    {row.year}
+                  </Anchor>
+                </Table.Td>
+                <Table.Td ta="right">{row.total.toLocaleString()}</Table.Td>
+                <Table.Td ta="right">{row.pct != null ? `${row.pct.toFixed(1)}%` : "—"}</Table.Td>
+                <Table.Td ta="right">{row.brier != null ? row.brier.toFixed(3) : "—"}</Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Card>
+
+      <Card withBorder padding="md" radius="md">
+        <Text fw={700}>Calibration</Text>
+        <Text size="xs" c="dimmed" mb="sm">
+          A well-calibrated model wins about as often as its favorite percentage. Brier is lower when
+          the probabilities are sharper and still honest.
+        </Text>
+        <Table>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Favorite band</Table.Th>
+              <Table.Th ta="right">Matches</Table.Th>
+              <Table.Th ta="right">Accuracy</Table.Th>
+              <Table.Th ta="right">Brier</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {(preds?.by_confidence ?? []).map((bucket) => (
+              <Table.Tr key={bucket.label}>
+                <Table.Td>{bucket.label}</Table.Td>
+                <Table.Td ta="right">{bucket.total.toLocaleString()}</Table.Td>
+                <Table.Td ta="right">{bucket.pct != null ? `${bucket.pct.toFixed(1)}%` : "—"}</Table.Td>
+                <Table.Td ta="right">{bucket.brier != null ? bucket.brier.toFixed(3) : "—"}</Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Card>
 
       <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
         <ChartCard title="By win probability" subtitle="Stronger favorites should (and do) hit more often">

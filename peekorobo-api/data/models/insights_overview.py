@@ -15,6 +15,7 @@ from data.models.event_teams import EventTeams
 from data.models.notables import Notables
 from query.insights_overview import (
     AccuracyPoint,
+    DistrictRegionalYear,
     InsightsOverviewResponse,
     LeaderRow,
     PredBucket,
@@ -24,8 +25,8 @@ from query.insights_overview import (
     YearSeriesPoint,
 )
 
-LEADER_LIMIT = 12
-TEAMUP_LIMIT = 12
+LEADER_LIMIT = 100
+TEAMUP_LIMIT = 100
 _YEAR_FILTER = "event_key ~ '^[0-9]{4}'"
 # Overview changes only when the data pipeline runs; keep a long process cache.
 _CACHE_TTL_SEC = 3600.0
@@ -502,6 +503,35 @@ def _compute_insights_overview(db: Session) -> InsightsOverviewResponse:
         )
     einstein_streaks = sorted(streak_rows, key=lambda r: (-r.count, r.team_number))[:LEADER_LIMIT]
 
+    district_rows = db.execute(
+        text(
+            """
+            SELECT e.year,
+              AVG(e.ace) FILTER (WHERE COALESCE(td.abbreviation, '') <> '') AS district_ace,
+              AVG(e.ace) FILTER (WHERE COALESCE(td.abbreviation, '') = '') AS regional_ace,
+              COUNT(*) FILTER (WHERE COALESCE(td.abbreviation, '') <> '') AS district_teams,
+              COUNT(*) FILTER (WHERE COALESCE(td.abbreviation, '') = '') AS regional_teams
+            FROM team_epas e
+            LEFT JOIN team_districts td ON td.team_number = e.team_number AND td.year = e.year
+            WHERE e.ace IS NOT NULL
+              AND e.team_number < 9970
+            GROUP BY e.year
+            ORDER BY e.year
+            """
+        )
+    ).all()
+    district_regional = [
+        DistrictRegionalYear(
+            year=int(year),
+            district_ace=round(float(district_ace), 2) if district_ace is not None else None,
+            regional_ace=round(float(regional_ace), 2) if regional_ace is not None else None,
+            district_teams=int(district_teams or 0),
+            regional_teams=int(regional_teams or 0),
+        )
+        for year, district_ace, regional_ace, district_teams, regional_teams in district_rows
+        if year is not None
+    ]
+
     totals = {
         "seasons": len(years),
         "events": int(sum(y.event_count for y in years)),
@@ -527,5 +557,6 @@ def _compute_insights_overview(db: Session) -> InsightsOverviewResponse:
         einstein_streaks=einstein_streaks,
         event_teamups=_top_teamups(event_pair_counts),
         einstein_teamups=_top_teamups(einstein_pair_counts),
+        district_regional=district_regional,
         totals=totals,
     )

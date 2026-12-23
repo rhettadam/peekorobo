@@ -176,12 +176,29 @@ class Pipeline:
         path = f"districts/{year}"
         if with_districts and due(path, "districts"):
             resp = self.tba.get(path, use_etag=False)
-            for dk in season.district_keys(resp):
+            team_resps = {}
+            history_chains = []
+            seen_abbr = set()
+            for district in (resp.data or []) if resp.ok else []:
+                if not isinstance(district, dict) or not district.get("key"):
+                    continue
+                dk = district["key"]
                 dpath = f"district/{dk}/teams/keys"
-                dresp = self.tba.get(dpath, use_etag=use_etag)
-                dres = season.apply_district_teams(self.ctx, dk, dresp)
-                recorded.append((dpath, dresp.status, dres.changed))
-            recorded.append((path, resp.status, False))
+                dresp = self.tba.get(dpath, use_etag=False)
+                team_resps[dk] = dresp
+                recorded.append((dpath, dresp.status, False))
+                abbr = (district.get("abbreviation") or "").strip().lower()
+                if abbr and abbr not in seen_abbr:
+                    seen_abbr.add(abbr)
+                    hist = self.tba.get(f"district/{abbr}/history", use_etag=False)
+                    if hist.ok and isinstance(hist.data, list):
+                        history_chains.append(hist.data)
+            fetched = [team_resps.get(dk) for dk in season.district_keys(resp)]
+            replace = bool(fetched) and all(item is not None and item.ok and item.data for item in fetched)
+            dres = season.apply_season_districts(self.ctx, year, resp, team_resps, history_chains, replace)
+            self._district_years.add(year if dres.changed else None)
+            self._district_years.discard(None)
+            recorded.append((path, resp.status, dres.changed))
         return recorded
 
     def _recompute(self, changes: _Changes, full: bool = False, cascade_until: Optional[int] = None) -> List[ComputeStats]:
@@ -213,6 +230,7 @@ class Pipeline:
         current = self.current_season()
         years = [current - 1, current]
         changes = _Changes()
+        self._district_years = set()
         result = TickResult()
 
         last = self._last_checked()
@@ -224,7 +242,7 @@ class Pipeline:
                 event_phase(e.start_date, e.end_date, today) in ("live", "soon")
                 for e in states if e.key.startswith(str(y))
             )
-            recorded += self._sync_season(y, last, force=False, busy=busy, with_districts=(y == current))
+            recorded += self._sync_season(y, last, force=False, busy=busy, with_districts=True)
         if any(changed for _, _, changed in recorded):
             states = self._event_states(years)
 
@@ -234,6 +252,7 @@ class Pipeline:
         result.probes = len(recorded)
         result.changed = changes.resources
 
+        changes.roster_years.update(self._district_years)
         result.computed = self._recompute(changes)
         requests, not_modified, errors = self._tba_delta(baseline)
 
@@ -266,9 +285,10 @@ class Pipeline:
         current = self.current_season()
         baseline = self.tba.stats.snapshot()
         changes = _Changes()
+        self._district_years = set()
         for year in years:
             recorded = self._sync_season(year, {}, force=True, busy=False,
-                                         with_districts=(year == current), use_etag=use_etag)
+                                         with_districts=True, use_etag=use_etag)
             keys = [k for (k,) in self.db.fetchall(
                 "SELECT event_key FROM events WHERE event_key >= %s AND event_key < %s ORDER BY event_key",
                 year_range(year),
@@ -279,8 +299,11 @@ class Pipeline:
             recorded += self._fetch_apply(probes, changes)
             self._record(recorded)
             log.info("backfill %d ingested: %d resource(s) changed", year, changes.resources - before)
+        changes.roster_years.update(self._district_years)
         if compute:
             changes.roster_years.update(years)
+            self._recompute(changes, full=True)
+        elif changes.roster_years:
             self._recompute(changes, full=True)
         requests, not_modified, _ = self._tba_delta(baseline)
         log.info("backfill done: %d resource(s) changed (%d requests, %d not modified)",

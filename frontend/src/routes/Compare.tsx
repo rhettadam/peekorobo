@@ -7,7 +7,6 @@ import {
   Card,
   Group,
   SegmentedControl,
-  Select,
   SimpleGrid,
   Stack,
   Table,
@@ -32,7 +31,7 @@ import type {
   TeamPerfInfo,
   TeamPerfResponse,
 } from "../types/api";
-import { availableYears, CURRENT_YEAR } from "../lib/constants";
+import { useSeasonYear } from "../year/YearContext";
 import { METRIC_STYLES, type MetricKey } from "../lib/metrics";
 import { contrastText } from "../lib/epa";
 import { eventWeekLabel, formatNumber, recordString } from "../lib/format";
@@ -299,7 +298,8 @@ export function Compare() {
       .slice(0, MAX_TEAMS);
   }, [searchParams]);
 
-  const year = Number(searchParams.get("year")) || CURRENT_YEAR;
+  const { year: seasonYear } = useSeasonYear();
+  const year = Number(searchParams.get("year")) || seasonYear;
   const [rangeMode, setRangeMode] = useState<"single" | "all">("single");
   const [grain, setGrain] = useState<"event" | "match">("match");
   const [seasonMetric, setSeasonMetric] = useState<SeasonChartMetric>("ace");
@@ -577,20 +577,6 @@ export function Compare() {
             />
           </Stack>
         ) : null}
-        <Select
-          label="Season"
-          value={String(year)}
-          data={availableYears().map((y) => ({ value: String(y), label: String(y) }))}
-          onChange={(val) => {
-            if (!val) return;
-            const params = new URLSearchParams(searchParams);
-            params.set("year", val);
-            setSearchParams(params);
-          }}
-          allowDeselect={false}
-          disabled={rangeMode === "all"}
-          w={130}
-        />
       </Group>
 
       {teams.length > 0 ? (
@@ -611,10 +597,26 @@ export function Compare() {
                   <IconX size={12} />
                 </ActionIcon>
               }
-              style={{ textTransform: "none" }}
+              style={{ textTransform: "none", maxWidth: 280 }}
+              title={
+                index?.teams[String(tn)]?.nickname
+                  ? `${tn} | ${index.teams[String(tn)].nickname}`
+                  : String(tn)
+              }
             >
-              {tn}
-              {index?.teams[String(tn)]?.nickname ? ` | ${index.teams[String(tn)].nickname}` : ""}
+              <span
+                style={{
+                  display: "inline-block",
+                  maxWidth: 200,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  verticalAlign: "bottom",
+                }}
+              >
+                {tn}
+                {index?.teams[String(tn)]?.nickname ? ` | ${index.teams[String(tn)].nickname}` : ""}
+              </span>
             </Badge>
           ))}
         </Group>
@@ -747,7 +749,7 @@ export function Compare() {
                 <Stack key={tn} gap={8}>
                   <Group gap="sm" wrap="nowrap">
                     <TeamAvatar teamNumber={tn} size={36} radius={6} bordered />
-                    <div>
+                    <div style={{ minWidth: 0, flex: 1 }}>
                       <TeamName teamNumber={tn} year={year} />
                       <Text size="xs" c="dimmed">
                         {p

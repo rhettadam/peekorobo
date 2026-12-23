@@ -47,6 +47,20 @@ export interface TeamPerfInfo {
   count_country?: number | null;
   count_state?: number | null;
   count_district?: number | null;
+  district_key?: string | null;
+}
+
+export interface SeasonDistrict {
+  key: string;
+  abbreviation: string;
+  display_name: string;
+  district_id: string;
+  aliases: string[];
+}
+
+export interface SeasonDistrictsResponse {
+  year: number;
+  districts: SeasonDistrict[];
 }
 
 export interface TeamPerfResponse {
@@ -127,6 +141,17 @@ export interface MatchResponse {
   blue_predicted_score?: number | null;
   /** Compact pre-match team payloads: a=auto, t=teleop, e=endgame, ace=sum */
   pre_match_teams?: Record<string, PreMatchTeamCompact> | null;
+  red_rp_probs?: number[] | null;
+  blue_rp_probs?: number[] | null;
+  red_expected_rp?: number | null;
+  blue_expected_rp?: number | null;
+  red_bonus_rp?: boolean[] | null;
+  blue_bonus_rp?: boolean[] | null;
+  red_rp?: number | null;
+  blue_rp?: number | null;
+  score_breakdown?: Record<string, unknown> | null;
+  dq_teams?: number[];
+  surrogate_teams?: number[];
 }
 
 export interface PreMatchTeamCompact {
@@ -138,6 +163,7 @@ export interface PreMatchTeamCompact {
 
 export interface EventMatchResponse {
   event_key: string;
+  rp_names?: string[];
   matches: MatchResponse[];
 }
 
@@ -264,6 +290,14 @@ export interface InsightsTeamupRow {
   count: number;
 }
 
+export interface InsightsDistrictRegionalYear {
+  year: number;
+  district_ace: number | null;
+  regional_ace: number | null;
+  district_teams: number;
+  regional_teams: number;
+}
+
 export interface InsightsOverviewResponse {
   years: InsightsYearPoint[];
   prediction_accuracy: InsightsAccuracyPoint[];
@@ -280,6 +314,7 @@ export interface InsightsOverviewResponse {
   einstein_streaks: InsightsLeaderRow[];
   event_teamups: InsightsTeamupRow[];
   einstein_teamups: InsightsTeamupRow[];
+  district_regional?: InsightsDistrictRegionalYear[];
   totals: {
     seasons: number;
     events: number;
@@ -287,6 +322,123 @@ export interface InsightsOverviewResponse {
     blue_banners: number;
     predicted_matches: number;
     teams_latest: number;
+  };
+}
+
+export interface SeasonTeamPoint {
+  team_number: number;
+  ace: number | null;
+  auto: number | null;
+  teleop: number | null;
+  endgame: number | null;
+  wins: number;
+  losses: number;
+  ties: number;
+  matches: number;
+  win_rate: number | null;
+  predicted_win_rate: number | null;
+  country: string | null;
+  district: boolean;
+}
+
+export interface MatchInsightRow {
+  match_key: string;
+  event_key: string;
+  event_name: string;
+  label: string;
+  red_teams: number[];
+  blue_teams: number[];
+  red_score: number;
+  blue_score: number;
+  combined: number;
+  margin: number;
+  red_nofoul: number | null;
+  blue_nofoul: number | null;
+  combined_nofoul: number | null;
+  winning_alliance: string | null;
+  red_win_prob: number | null;
+}
+
+export interface AllianceInsightRow {
+  match_key: string;
+  event_key: string;
+  event_name: string;
+  label: string;
+  alliance: string;
+  teams: number[];
+  score: number;
+  nofoul: number | null;
+  opponent_score: number;
+  won: boolean;
+}
+
+export interface UpsetInsightRow {
+  match_key: string;
+  event_key: string;
+  event_name: string;
+  label: string;
+  favorite: string;
+  favorite_prob: number;
+  winner: string;
+  red_teams: number[];
+  blue_teams: number[];
+  red_score: number;
+  blue_score: number;
+}
+
+export interface TeamMetricRow {
+  team_number: number;
+  value: number;
+  detail?: string | null;
+}
+
+export interface CountryInsightRow {
+  country: string;
+  teams: number;
+  mean_ace: number;
+  top_ace: number;
+  best_team: number;
+}
+
+export interface SeasonInsightsResponse {
+  year: number;
+  official_matches: number;
+  foul_data: boolean;
+  teams: SeasonTeamPoint[];
+  combined_scores: MatchInsightRow[];
+  combined_scores_nofoul: MatchInsightRow[];
+  alliance_scores: AllianceInsightRow[];
+  alliance_scores_nofoul: AllianceInsightRow[];
+  losing_scores: AllianceInsightRow[];
+  blowouts: MatchInsightRow[];
+  upsets: UpsetInsightRow[];
+  auto: TeamMetricRow[];
+  teleop: TeamMetricRow[];
+  endgame: TeamMetricRow[];
+  ace: TeamMetricRow[];
+  most_wins: TeamMetricRow[];
+  best_win_rate: TeamMetricRow[];
+  most_losses: TeamMetricRow[];
+  above_prediction: TeamMetricRow[];
+  below_prediction: TeamMetricRow[];
+  banners: TeamMetricRow[];
+  countries: CountryInsightRow[];
+  best_team_origins: { country: string; count: number }[];
+  district: { teams: number; mean_ace: number | null; median_ace: number | null; mean_win_rate: number | null };
+  regional: { teams: number; mean_ace: number | null; median_ace: number | null; mean_win_rate: number | null };
+  predictions: {
+    summary: {
+      correct: number;
+      total: number;
+      pct: number | null;
+      brier: number | null;
+      upset_pct: number | null;
+    };
+    by_week: InsightsPredBucket[];
+    by_country: InsightsPredBucket[];
+    by_district: InsightsPredBucket[];
+    by_event_type: InsightsPredBucket[];
+    by_comp_level: InsightsPredBucket[];
   };
 }
 

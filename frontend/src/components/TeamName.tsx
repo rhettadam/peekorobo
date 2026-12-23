@@ -11,6 +11,8 @@ interface TeamNameProps {
   /** Show only the team number (used in match tables, which never show names). */
   numberOnly?: boolean;
   fw?: number;
+  /** Ellipsize long names. Defaults on whenever a nickname is shown. */
+  truncate?: boolean;
 }
 
 /**
@@ -24,6 +26,7 @@ export function TeamName({
   withNumber = true,
   numberOnly = false,
   fw = 500,
+  truncate = true,
 }: TeamNameProps) {
   const { data: index } = useSearchIndex();
   const entry = index?.teams[String(teamNumber)];
@@ -36,9 +39,16 @@ export function TeamName({
         ? `${teamNumber} | ${resolvedNickname}`
         : String(teamNumber)
       : resolvedNickname || String(teamNumber);
+  const clip = truncate && !numberOnly;
 
   return (
-    <Anchor component={Link} to={`/team/${teamNumber}/${linkYear}`} fw={fw}>
+    <Anchor
+      component={Link}
+      to={`/team/${teamNumber}/${linkYear}`}
+      fw={fw}
+      className={clip ? "team-name" : undefined}
+      title={clip ? label : undefined}
+    >
       {label}
     </Anchor>
   );

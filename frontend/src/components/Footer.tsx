@@ -1,22 +1,30 @@
-import { Anchor, Container, Group, Text } from "@mantine/core";
+import { Anchor, Group, Text } from "@mantine/core";
+import { useSiteStatus } from "../api/queries";
 import { BRAND } from "../lib/assets";
 
+function formatUpdated(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function Footer() {
+  const status = useSiteStatus();
+
   return (
-    // Full-bleed band: negative inline/bottom margins cancel AppShell.Main's
-    // padding so the top border and background span the entire app width and sit
-    // flush at the bottom. Background matches the header for a cohesive bookend.
-    <div
-      style={{
-        marginTop: "var(--mantine-spacing-lg)",
-        marginInline: "calc(var(--app-shell-padding, 16px) * -1)",
-        marginBottom: "calc(var(--app-shell-padding, 16px) * -1)",
-        borderTop: "1px solid var(--peeko-chrome-border)",
-        backgroundColor: "var(--peeko-chrome-bg)",
-      }}
-    >
-      <Container size="xl" py="sm" px={{ base: "xs", sm: "md" }}>
-        <Group justify="center" gap="sm" wrap="wrap">
+    <footer className="site-footer">
+      <div className="site-footer-bubble">
+        <Text size="sm" className="site-footer-updated">
+          Last updated {status.isLoading ? "…" : formatUpdated(status.data?.updated_at)}
+        </Text>
+        <Group gap="sm" wrap="wrap" justify="center" className="site-footer-links">
           <Text size="sm" c="dimmed">
             Built With
           </Text>
@@ -28,7 +36,7 @@ export function Footer() {
             rel="noopener noreferrer"
           >
             <Group gap={6} wrap="nowrap" component="span">
-              <img src={BRAND.tba} alt="" height={16} style={{ display: "block" }} />
+              <img src={BRAND.tba} alt="" height={14} style={{ display: "block" }} />
               The Blue Alliance
             </Group>
           </Anchor>
@@ -43,12 +51,15 @@ export function Footer() {
             rel="noopener noreferrer"
           >
             <Group gap={6} wrap="nowrap" component="span">
-              <img src={BRAND.github} alt="" height={16} style={{ display: "block" }} />
+              <img src={BRAND.github} alt="" height={14} style={{ display: "block" }} />
               GitHub
             </Group>
           </Anchor>
         </Group>
-      </Container>
-    </div>
+        <Text size="sm" className="site-footer-credit">
+          Created by Rhett Adam
+        </Text>
+      </div>
+    </footer>
   );
 }

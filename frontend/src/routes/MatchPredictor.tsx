@@ -29,7 +29,7 @@ import { GameHero } from "../components/games/GameHero";
 import { DataTable, type Column } from "../components/DataTable";
 import { ErrorState, LoadingState, EmptyState } from "../components/StateWrappers";
 import { TeamAvatar } from "../components/TeamAvatar";
-import { availableYears, CURRENT_YEAR } from "../lib/constants";
+import { useSeasonYear } from "../year/YearContext";
 import { eventTypeLabel, eventWeekLabel, formatNumber, shortMatchLabel } from "../lib/format";
 import { predictionColor } from "../lib/prediction";
 import type { PredictorMatch } from "../types/api";
@@ -140,7 +140,8 @@ function AlliancePanel({
 
 export function MatchPredictor() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const year = Number(searchParams.get("year")) || CURRENT_YEAR;
+  const { year: seasonYear } = useSeasonYear();
+  const year = Number(searchParams.get("year")) || seasonYear;
   const eventKey = searchParams.get("event") || "";
   const mode = searchParams.get("mode") === "event" ? "event" : "mix";
   const playoffsOnly = searchParams.get("elims") === "1";
@@ -374,14 +375,6 @@ export function MatchPredictor() {
         <Card withBorder radius="lg" p="lg">
           <Stack gap="md">
             <Group gap="sm" align="flex-end" wrap="wrap">
-              <Select
-                label="Season"
-                value={String(year)}
-                data={availableYears().map((y) => ({ value: String(y), label: String(y) }))}
-                onChange={(val) => val && setParam({ year: val, event: null })}
-                allowDeselect={false}
-                w={120}
-              />
               <Stack gap={4}>
                 <Text size="sm" fw={500}>
                   Mode

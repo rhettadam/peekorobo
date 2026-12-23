@@ -54,6 +54,14 @@ class TeamupRow(BaseModel):
     count: int
 
 
+class DistrictRegionalYear(BaseModel):
+    year: int
+    district_ace: Optional[float] = None
+    regional_ace: Optional[float] = None
+    district_teams: int = 0
+    regional_teams: int = 0
+
+
 class InsightsOverviewResponse(BaseModel):
     years: List[YearSeriesPoint]
     prediction_accuracy: List[AccuracyPoint]
@@ -70,4 +78,5 @@ class InsightsOverviewResponse(BaseModel):
     einstein_streaks: List[LeaderRow]
     event_teamups: List[TeamupRow]
     einstein_teamups: List[TeamupRow]
+    district_regional: List[DistrictRegionalYear] = []
     totals: dict

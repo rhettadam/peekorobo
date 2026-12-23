@@ -572,7 +572,7 @@ export function Map() {
       style={{
         position: "relative",
         width: "100%",
-        height: "calc(100dvh - 60px)",
+        height: "calc(100dvh - var(--app-header-h, 54px))",
         overflow: "hidden",
         background: "#0f0f0f",
       }}

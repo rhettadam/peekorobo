@@ -63,6 +63,8 @@ def _team_info(db: Session, team_number: int, year: Optional[int]) -> H2HTeamInf
             team_colors=data.team_colors,
         )
     if year is not None:
+        from data.models.districts import team_district_map
+        info.district_key = team_district_map(db, team_number, [year]).get(year)
         epa = db.scalars(
             select(TeamEpa).where(TeamEpa.team_number == team_number, TeamEpa.year == year)
         ).first()

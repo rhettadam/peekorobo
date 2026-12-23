@@ -414,7 +414,7 @@ function SuggestedTeamRow({ item }: { item: SuggestedTeam }) {
         <Group gap="sm" wrap="nowrap">
           <TeamAvatar teamNumber={item.teamNumber} size={32} radius={6} bordered />
           <Stack gap={0} style={{ minWidth: 0 }}>
-            <Text fw={600} size="sm">
+            <Text fw={600} size="sm" truncate title={`${item.teamNumber} ${item.nickname}`}>
               {item.teamNumber} {item.nickname}
             </Text>
             <Text size="xs" c="dimmed" lineClamp={1}>

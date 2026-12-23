@@ -105,6 +105,7 @@ export async function loadStaticLeaderboard(year: number): Promise<TeamPerfRespo
 export interface FilterOption {
   label: string;
   value: string;
+  aliases?: string[];
 }
 
 export interface FilterOptions {
@@ -113,32 +114,44 @@ export interface FilterOptions {
   districts: FilterOption[];
 }
 
-let filterCache: FilterOptions | null = null;
-let filterInflight: Promise<FilterOptions> | null = null;
+const filterCache = new Map<number, FilterOptions>();
+const filterInflight = new Map<number, Promise<FilterOptions>>();
 
-export async function loadFilterOptions(): Promise<FilterOptions> {
-  if (filterCache) return filterCache;
-  if (filterInflight) return filterInflight;
-  filterInflight = (async () => {
-    const [countries, states, districtDefs] = await Promise.all([
+export async function loadFilterOptions(year: number): Promise<FilterOptions> {
+  const cached = filterCache.get(year);
+  if (cached) return cached;
+  const pending = filterInflight.get(year);
+  if (pending) return pending;
+  const inflight = (async () => {
+    const [countries, states, seasonDistricts] = await Promise.all([
       fetchJson<FilterOption[]>("/countries.json").catch(() => [] as FilterOption[]),
       fetchJson<Record<string, FilterOption[]>>("/states.json").catch(
         () => ({}) as Record<string, FilterOption[]>,
       ),
-      fetchJson<Record<string, { display_name?: string; name?: string }>>(
-        "/district_definitions.json",
-      ).catch(() => ({}) as Record<string, { display_name?: string; name?: string }>),
+      apiGet<{ districts: { abbreviation: string; display_name: string; aliases?: string[] }[] }>(
+        `/districts/${year}`,
+      ).catch(() => ({ districts: [] })),
     ]);
     const districts: FilterOption[] = [
       { label: "All Districts", value: "All" },
-      ...Object.entries(districtDefs)
-        .map(([key, def]) => ({ label: def.display_name || def.name || key, value: key }))
+      ...seasonDistricts.districts
+        .map((district) => ({
+          label: district.display_name || district.abbreviation,
+          value: district.abbreviation,
+          aliases: district.aliases ?? [district.abbreviation],
+        }))
         .sort((a, b) => a.label.localeCompare(b.label)),
     ];
-    filterCache = { countries, statesByCountry: states, districts };
-    return filterCache;
+    const options = { countries, statesByCountry: states, districts };
+    filterCache.set(year, options);
+    return options;
   })();
-  return filterInflight;
+  filterInflight.set(year, inflight);
+  try {
+    return await inflight;
+  } finally {
+    filterInflight.delete(year);
+  }
 }
 
 export interface TeamSuggestion {
@@ -156,8 +169,21 @@ export interface EventSuggestion {
 
 export type Suggestion = TeamSuggestion | EventSuggestion;
 
+function yearFromEventKey(key: string): number {
+  return /^\d{4}/.test(key) ? Number(key.slice(0, 4)) : 0;
+}
+
+function wordStartsWith(text: string, query: string): boolean {
+  return text.split(/[^a-z0-9]+/).some((word) => word.startsWith(query));
+}
+
 /** Fast client-side prefix/substring search over the loaded index. */
-export function searchIndex(index: SearchIndex, rawQuery: string, limit = 12): Suggestion[] {
+export function searchIndex(
+  index: SearchIndex,
+  rawQuery: string,
+  limit = 12,
+  preferYear?: number,
+): Suggestion[] {
   const query = rawQuery.trim().toLowerCase();
   if (!query) return [];
 
@@ -168,7 +194,7 @@ export function searchIndex(index: SearchIndex, rawQuery: string, limit = 12): S
     let score = -1;
     if (numStr === query) score = 0;
     else if (numStr.startsWith(query)) score = 1;
-    else if (nickLower.startsWith(query)) score = 2;
+    else if (nickLower.startsWith(query) || wordStartsWith(nickLower, query)) score = 2;
     else if (nickLower.includes(query)) score = 3;
     else if (numStr.includes(query)) score = 4;
     if (score >= 0) {
@@ -198,15 +224,31 @@ export function searchIndex(index: SearchIndex, rawQuery: string, limit = 12): S
     let score = 4;
     if (keyLower === query) score = 0;
     else if (keyLower.startsWith(query)) score = 1;
-    else if (nameLower.startsWith(query)) score = 2;
+    else if (nameLower.startsWith(query) || wordStartsWith(nameLower, query)) score = 2;
     else if (nameLower.includes(query)) score = 3;
     const label = year ? `${year} ${name || key}` : name || key;
     eventResults.push({ score, s: { type: "event", eventKey: key, name: label } });
   }
 
-  teamResults.sort((a, b) => a.score - b.score || a.s.teamNumber - b.s.teamNumber);
-  // Same relevance first, then newest event (key is year-prefixed) first.
-  eventResults.sort((a, b) => a.score - b.score || b.s.eventKey.localeCompare(a.s.eventKey));
+  teamResults.sort((a, b) => {
+    if (a.score !== b.score) return a.score - b.score;
+    if (preferYear) {
+      const aYear = a.s.lastYear === preferYear ? 0 : 1;
+      const bYear = b.s.lastYear === preferYear ? 0 : 1;
+      if (aYear !== bYear) return aYear - bYear;
+    }
+    return a.s.teamNumber - b.s.teamNumber;
+  });
+  // Same relevance first, then the selected season, then the newest event.
+  eventResults.sort((a, b) => {
+    if (a.score !== b.score) return a.score - b.score;
+    if (preferYear) {
+      const aYear = yearFromEventKey(a.s.eventKey) === preferYear ? 0 : 1;
+      const bYear = yearFromEventKey(b.s.eventKey) === preferYear ? 0 : 1;
+      if (aYear !== bYear) return aYear - bYear;
+    }
+    return b.s.eventKey.localeCompare(a.s.eventKey);
+  });
 
   const half = Math.ceil(limit / 2);
   const teams = teamResults.slice(0, half).map((r) => r.s);

@@ -64,9 +64,16 @@ def get_teams(db : Session, query : TeamQuery) -> TeamResponse:
     if query.country:
         whereargs.append(func.lower(Teams.country) == func.lower(query.country))
     if query.district_key:
-        cond = _district_match(Teams.district_key, query.district_key)
-        if cond is not None:
-            whereargs.append(cond)
+        from data.models.districts import TeamDistrict, district_id_for
+        district_id = district_id_for(db, query.district_key)
+        if district_id and query.year is not None:
+            stmt = stmt.join(
+                TeamDistrict,
+                (TeamDistrict.team_number == Teams.team_number) & (TeamDistrict.year == query.year),
+            )
+            whereargs.append(func.upper(TeamDistrict.district_id) == district_id)
+        elif district_id:
+            whereargs.append(func.upper(Teams.district_key) == district_id)
     if query.team_number:
         whereargs.append(Teams.team_number == query.team_number)
     if query.next_team_number:

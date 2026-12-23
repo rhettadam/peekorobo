@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  ActionIcon,
   Box,
   Button,
   Card,
+  Drawer,
   Group,
+  Indicator,
   Select,
   SimpleGrid,
   Slider,
@@ -14,12 +17,12 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { IconSearch } from "@tabler/icons-react";
+import { useDisclosure, useMediaQuery } from "@mantine/hooks";
+import { IconSearch, IconSettings } from "@tabler/icons-react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   useFilterOptions,
   useLeaderboard,
-  useLeaderboardPreview,
   useSearchIndex,
   useTeamInfo,
 } from "../api/queries";
@@ -32,7 +35,8 @@ import { RecordCell } from "../components/RecordCell";
 import { DataTable, type Column } from "../components/DataTable";
 import { TeamBubbleChart } from "../components/TeamBubbleChart";
 import { gameLogo, teamAvatar, STOCK_AVATAR } from "../lib/assets";
-import { availableYears, CURRENT_YEAR, isDemoTeam } from "../lib/constants";
+import { isDemoTeam } from "../lib/constants";
+import { useSeasonYear } from "../year/YearContext";
 import { computePercentiles, contrastText } from "../lib/epa";
 import { formatNumber } from "../lib/format";
 import { useFavoriteCounts } from "../api/favorites";
@@ -108,9 +112,160 @@ function SpotlightCard({
   );
 }
 
+function TeamsFilters({
+  filter,
+  onFilter,
+  country,
+  stateProv,
+  district,
+  countryData,
+  stateOptions,
+  districtData,
+  percentileFiltered,
+  onPercentileFiltered,
+  onCountry,
+  onState,
+  onDistrict,
+  onClear,
+  canClear,
+  teamCountLabel,
+  mobile,
+}: {
+  filter: string;
+  onFilter: (value: string) => void;
+  country: string;
+  stateProv: string;
+  district: string;
+  countryData: { label: string; value: string }[];
+  stateOptions: { label: string; value: string }[];
+  districtData: { label: string; value: string }[];
+  percentileFiltered: boolean;
+  onPercentileFiltered: (value: boolean) => void;
+  onCountry: (value: string) => void;
+  onState: (value: string) => void;
+  onDistrict: (value: string) => void;
+  onClear: () => void;
+  canClear: boolean;
+  teamCountLabel: string;
+  mobile: boolean;
+}) {
+  const [opened, { open, close }] = useDisclosure(false);
+  const filtersActive = canClear || percentileFiltered;
+
+  const locationFilters = (
+    <>
+      <Select
+        label={mobile ? "Country" : undefined}
+        aria-label="Country"
+        data={countryData}
+        value={country}
+        onChange={(val) => onCountry(val ?? "All")}
+        allowDeselect={false}
+        searchable
+        comboboxProps={mobile ? { withinPortal: false } : undefined}
+        w={mobile ? "100%" : 160}
+      />
+      <Select
+        label={mobile ? "State/Province" : undefined}
+        aria-label="State/Province"
+        data={stateOptions}
+        value={stateProv}
+        onChange={(val) => onState(val ?? "All")}
+        allowDeselect={false}
+        searchable
+        comboboxProps={mobile ? { withinPortal: false } : undefined}
+        w={mobile ? "100%" : 170}
+      />
+      <Select
+        label={mobile ? "District" : undefined}
+        aria-label="District"
+        data={districtData}
+        value={district}
+        onChange={(val) => onDistrict(val ?? "All")}
+        allowDeselect={false}
+        searchable
+        comboboxProps={mobile ? { withinPortal: false } : undefined}
+        w={mobile ? "100%" : 180}
+      />
+      <Switch
+        label="Filter Percentiles"
+        checked={percentileFiltered}
+        onChange={(e) => onPercentileFiltered(e.currentTarget.checked)}
+      />
+      {canClear ? (
+        <Button variant="default" size="sm" onClick={onClear}>
+          Clear
+        </Button>
+      ) : null}
+    </>
+  );
+
+  if (mobile) {
+    return (
+      <>
+        <Group gap="sm" wrap="nowrap" align="center" className="teams-filter-toolbar">
+          <TextInput
+            aria-label="Search"
+            placeholder="Team # or name"
+            leftSection={<IconSearch size={16} />}
+            value={filter}
+            onChange={(e) => onFilter(e.currentTarget.value)}
+            style={{ flex: 1, minWidth: 0 }}
+          />
+          <Indicator disabled={!filtersActive} color="peeko" size={8} offset={4}>
+            <ActionIcon
+              variant="default"
+              size={36}
+              aria-label="Filters"
+              onClick={open}
+            >
+              <IconSettings size={18} />
+            </ActionIcon>
+          </Indicator>
+          <Text size="sm" c="dimmed" style={{ whiteSpace: "nowrap" }}>
+            {teamCountLabel.replace(/ teams$/, "")}
+          </Text>
+        </Group>
+        <Drawer
+          opened={opened}
+          onClose={close}
+          position="bottom"
+          title="Filters"
+          padding="md"
+          size={380}
+          closeOnClickOutside={false}
+          classNames={{ body: "teams-filter-drawer" }}
+        >
+          <Stack gap="sm">
+            {locationFilters}
+          </Stack>
+        </Drawer>
+      </>
+    );
+  }
+
+  return (
+    <Group gap="sm" wrap="wrap" align="center" className="teams-filter-toolbar">
+      <TextInput
+        aria-label="Search"
+        placeholder="Team # or name"
+        leftSection={<IconSearch size={16} />}
+        value={filter}
+        onChange={(e) => onFilter(e.currentTarget.value)}
+        w={190}
+      />
+      {locationFilters}
+      <Text size="sm" c="dimmed" ml="auto">
+        {teamCountLabel}
+      </Text>
+    </Group>
+  );
+}
+
 export function TeamsLeaderboard() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const year = Number(searchParams.get("year")) || CURRENT_YEAR;
+  const { year: seasonYear } = useSeasonYear();
+  const year = Number(searchParams.get("year")) || seasonYear;
   const [filter, setFilter] = useState("");
   const [tab, setTab] = useState<string>("leaderboard");
   const [avatarSize, setAvatarSize] = useState(48);
@@ -135,14 +290,16 @@ export function TeamsLeaderboard() {
       { replace: false },
     );
   };
-  // The full year is heavy to load, so we start with a fast top-100 preview and
-  // only fetch the whole year once the user interacts (search / paginate / sort /
-  // location filter / a data-heavy tab).
-  const [fullRequested, setFullRequested] = useState(false);
-
   const { data: index } = useSearchIndex();
-  const { data: filterOptions } = useFilterOptions();
+  const { data: filterOptions } = useFilterOptions(year);
   const { data: favoriteCounts } = useFavoriteCounts("team");
+  const isMobile = Boolean(useMediaQuery("(max-width: 62em)"));
+  const countryData = filterOptions?.countries?.length
+    ? filterOptions.countries
+    : [{ label: "All Countries", value: "All" }];
+  const districtData = filterOptions?.districts?.length
+    ? filterOptions.districts
+    : [{ label: "All Districts", value: "All" }];
 
   const leaderboardFilters = useMemo(
     () => ({
@@ -156,27 +313,12 @@ export function TeamsLeaderboard() {
     leaderboardFilters.country || leaderboardFilters.state_prov || leaderboardFilters.district_key,
   );
 
-  // A location filter always needs the full (filtered) year from the API.
-  const needFull = fullRequested || hasLocationFilter;
-
-  // Fast initial paint: top 100 by global ACE rank.
-  const preview = useLeaderboardPreview(year);
-  // Full year, deferred until the user actually needs it.
-  const leaderboard = useLeaderboard(year, leaderboardFilters, { enabled: needFull });
+  const leaderboard = useLeaderboard(year, leaderboardFilters);
   // Unfiltered year snapshot: only needed as the "global" percentile basis when a
   // location filter is active.
   const globalLeaderboard = useLeaderboard(year, {}, { enabled: hasLocationFilter });
 
-  // A brand-new season resets us back to the fast preview.
-  useEffect(() => {
-    setFullRequested(false);
-  }, [year]);
-
-  // The data currently driving the table: full year once loaded, otherwise the
-  // top-100 preview (but never the preview when a location filter is applied).
-  const activeData = leaderboard.data ?? (hasLocationFilter ? undefined : preview.data);
-  const showingPreview = !leaderboard.data && !hasLocationFilter;
-  const loadingFull = needFull && leaderboard.isLoading;
+  const activeData = leaderboard.data;
 
   const stateOptions = useMemo(() => {
     const list =
@@ -265,6 +407,13 @@ export function TeamsLeaderboard() {
     return rows.filter((r) => matchesFilter(r, q));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, filter, index]);
+  const seasonTotal = hasLocationFilter
+    ? (globalLeaderboard.data?.length ?? rows.length)
+    : rows.length;
+  const teamCountLabel =
+    filtered.length === seasonTotal
+      ? `${seasonTotal.toLocaleString()} teams`
+      : `${filtered.length.toLocaleString()} of ${seasonTotal.toLocaleString()} teams`;
 
   const spotlight = useMemo(() => realRows.slice(0, 3), [realRows]);
 
@@ -312,10 +461,12 @@ export function TeamsLeaderboard() {
       {
         key: "team",
         header: "Team",
+        width: 310,
+        clip: true,
         sortValue: (r) => nicknameOf(r.teamNumber).toLowerCase(),
         exportValue: (r) => nicknameOf(r.teamNumber),
         render: (r) => (
-          <Group gap="sm" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap" maw={310} style={{ minWidth: 0 }}>
             <TeamAvatar teamNumber={r.teamNumber} size={28} radius={6} bordered />
             <TeamName teamNumber={r.teamNumber} withNumber={false} year={year} />
           </Group>
@@ -376,10 +527,10 @@ export function TeamsLeaderboard() {
     [thresholds, year, index],
   );
 
-  if (!activeData && (preview.isLoading || leaderboard.isLoading))
+  if (!activeData && leaderboard.isLoading)
     return <LoadingState label={`Loading ${year} leaderboard...`} />;
-  if (!activeData && (leaderboard.error || preview.error))
-    return <ErrorState error={(leaderboard.error || preview.error)!} />;
+  if (!activeData && leaderboard.error)
+    return <ErrorState error={leaderboard.error} />;
 
   return (
     <Stack gap="md" py="md">
@@ -403,81 +554,10 @@ export function TeamsLeaderboard() {
             Teams
           </Title>
         </Group>
-        <Select
-          label="Season"
-          value={String(year)}
-          data={availableYears().map((y) => ({ value: String(y), label: String(y) }))}
-          onChange={(val) => val && setParam({ year: val })}
-          allowDeselect={false}
-          w={120}
-        />
       </Group>
 
-      <Card withBorder padding="sm" radius="md">
-        <Group gap="sm" align="flex-end" wrap="wrap">
-          <TextInput
-            label="Search"
-            placeholder="Team # or name"
-            leftSection={<IconSearch size={16} />}
-            value={filter}
-            onChange={(e) => {
-              const v = e.currentTarget.value;
-              setFilter(v);
-              if (v.trim()) setFullRequested(true);
-            }}
-            w={200}
-          />
-          <Select
-            label="Country"
-            data={filterOptions?.countries ?? [{ label: "All Countries", value: "All" }]}
-            value={country}
-            onChange={(val) => setParam({ country: val ?? "All", state: null })}
-            allowDeselect={false}
-            searchable
-            w={180}
-          />
-          <Select
-            label="State/Province"
-            data={stateOptions}
-            value={stateProv}
-            onChange={(val) => setParam({ state: val ?? "All" })}
-            allowDeselect={false}
-            searchable
-            w={180}
-          />
-          <Select
-            label="District"
-            data={filterOptions?.districts ?? [{ label: "All Districts", value: "All" }]}
-            value={district}
-            onChange={(val) => setParam({ district: val ?? "All" })}
-            allowDeselect={false}
-            searchable
-            w={200}
-          />
-          <Switch
-            label="Filter Percentiles"
-            checked={percentileFiltered}
-            onChange={(e) => setPercentileFiltered(e.currentTarget.checked)}
-            mb={6}
-          />
-          {hasLocationFilter || filter ? (
-            <Button
-              variant="default"
-              size="sm"
-              mb={2}
-              onClick={() => {
-                setParam({ country: null, state: null, district: null });
-                setFilter("");
-              }}
-            >
-              Clear
-            </Button>
-          ) : null}
-        </Group>
-      </Card>
-
       {spotlight.length === 3 ? (
-        <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+        <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md" visibleFrom="sm">
           {spotlight.map((r) => (
             <SpotlightCard
               key={r.teamNumber}
@@ -492,12 +572,7 @@ export function TeamsLeaderboard() {
 
       <Tabs
         value={tab}
-        onChange={(v) => {
-          const next = v ?? "leaderboard";
-          setTab(next);
-          // Avatars + bubble chart both need the whole field.
-          if (next === "avatars" || next === "bubble") setFullRequested(true);
-        }}
+        onChange={(v) => setTab(v ?? "leaderboard")}
         keepMounted={false}
       >
         <Tabs.List>
@@ -509,25 +584,6 @@ export function TeamsLeaderboard() {
         <Tabs.Panel value="leaderboard" pt="md">
           <Stack gap="md">
             <AceLegend />
-            {showingPreview ? (
-              <Group justify="space-between" align="center" wrap="wrap">
-                <Text size="sm" c="dimmed">
-                  Showing the top {filtered.length} teams for a fast load.
-                </Text>
-                <Button
-                  variant="default"
-                  size="xs"
-                  loading={loadingFull}
-                  onClick={() => setFullRequested(true)}
-                >
-                  Load full season
-                </Button>
-              </Group>
-            ) : loadingFull ? (
-              <Text size="sm" c="dimmed">
-                Loading the full season…
-              </Text>
-            ) : null}
             <DataTable
               data={filtered}
               columns={leaderboardColumns}
@@ -536,14 +592,62 @@ export function TeamsLeaderboard() {
               minWidth={820}
               stickyHeader
               defaultPageSize={50}
-              onInteract={() => setFullRequested(true)}
               exportFileName={`peekorobo-teams-${year}`}
+              stickyToolbar
+              toolbar={
+                <TeamsFilters
+                  filter={filter}
+                  onFilter={setFilter}
+                  country={country}
+                  stateProv={stateProv}
+                  district={district}
+                  countryData={countryData}
+                  stateOptions={stateOptions}
+                  districtData={districtData}
+                  percentileFiltered={percentileFiltered}
+                  onPercentileFiltered={setPercentileFiltered}
+                  onCountry={(val) => setParam({ country: val, state: null })}
+                  onState={(val) => setParam({ state: val })}
+                  onDistrict={(val) => setParam({ district: val })}
+                  onClear={() => {
+                    setParam({ country: null, state: null, district: null });
+                    setFilter("");
+                  }}
+                  canClear={hasLocationFilter || Boolean(filter)}
+                  teamCountLabel={teamCountLabel}
+                  mobile={isMobile}
+                />
+              }
             />
           </Stack>
         </Tabs.Panel>
 
         <Tabs.Panel value="avatars" pt="md">
           <Stack gap="md">
+            <Card withBorder padding="sm" radius="md">
+              <TeamsFilters
+                filter={filter}
+                onFilter={setFilter}
+                country={country}
+                stateProv={stateProv}
+                district={district}
+                countryData={countryData}
+                stateOptions={stateOptions}
+                districtData={districtData}
+                percentileFiltered={percentileFiltered}
+                onPercentileFiltered={setPercentileFiltered}
+                onCountry={(val) => setParam({ country: val, state: null })}
+                onState={(val) => setParam({ state: val })}
+                onDistrict={(val) => setParam({ district: val })}
+                onClear={() => {
+                  setParam({ country: null, state: null, district: null });
+                  setFilter("");
+                }}
+                canClear={hasLocationFilter || Boolean(filter)}
+                teamCountLabel={teamCountLabel}
+                mobile={isMobile}
+              />
+            </Card>
             <Group justify="space-between" align="center" wrap="wrap">
               <Text size="sm" c="dimmed">
                 {filtered.length.toLocaleString()} teams
@@ -617,15 +721,41 @@ export function TeamsLeaderboard() {
         </Tabs.Panel>
 
         <Tabs.Panel value="bubble" pt="md">
-          <TeamBubbleChart
-            teams={bubbleTeams}
-            year={year}
-            nicknameOf={nicknameOf}
-            highlighted={bubbleHighlight}
-            aceThresholds={thresholds.ace}
-            defaultX="auto"
-            defaultY="teleop"
-          />
+          <Stack gap="md">
+            <Card withBorder padding="sm" radius="md">
+              <TeamsFilters
+                filter={filter}
+                onFilter={setFilter}
+                country={country}
+                stateProv={stateProv}
+                district={district}
+                countryData={countryData}
+                stateOptions={stateOptions}
+                districtData={districtData}
+                percentileFiltered={percentileFiltered}
+                onPercentileFiltered={setPercentileFiltered}
+                onCountry={(val) => setParam({ country: val, state: null })}
+                onState={(val) => setParam({ state: val })}
+                onDistrict={(val) => setParam({ district: val })}
+                onClear={() => {
+                  setParam({ country: null, state: null, district: null });
+                  setFilter("");
+                }}
+                canClear={hasLocationFilter || Boolean(filter)}
+                teamCountLabel={teamCountLabel}
+                mobile={isMobile}
+              />
+            </Card>
+            <TeamBubbleChart
+              teams={bubbleTeams}
+              year={year}
+              nicknameOf={nicknameOf}
+              highlighted={bubbleHighlight}
+              aceThresholds={thresholds.ace}
+              defaultX="auto"
+              defaultY="teleop"
+            />
+          </Stack>
         </Tabs.Panel>
       </Tabs>
     </Stack>

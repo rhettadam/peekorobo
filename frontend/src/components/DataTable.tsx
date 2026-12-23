@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button, Card, Group, Menu, Pagination, Select, Stack, Table, Text } from "@mantine/core";
 import {
   IconChevronDown,
@@ -18,6 +18,8 @@ export interface Column<T> {
   /** Provide to make the column sortable. */
   sortValue?: (row: T) => number | string | null | undefined;
   width?: number | string;
+  /** Clip cell overflow so long labels can ellipsize inside `width`. */
+  clip?: boolean;
   align?: "left" | "center" | "right";
   /** Optional per-cell style (e.g. alliance tints, prediction colors). */
   cellStyle?: (row: T) => CSSProperties | undefined;
@@ -47,6 +49,10 @@ interface DataTableProps<T> {
   exportFileName?: string;
   /** Hide the CSV / JSON export control. */
   disableExport?: boolean;
+  /** Rendered inside the table card, above the column headers. */
+  toolbar?: ReactNode;
+  /** Keep the toolbar pinned below the site header while the page scrolls. */
+  stickyToolbar?: boolean;
 }
 
 const DEFAULT_PAGE_SIZES = [10, 25, 50, 100];
@@ -114,11 +120,68 @@ export function DataTable<T>({
   onInteract,
   exportFileName = "peekorobo-export",
   disableExport = false,
+  toolbar,
+  stickyToolbar = false,
 }: DataTableProps<T>) {
   const [sortKey, setSortKey] = useState<string | null>(initialSort?.key ?? null);
   const [sortDir, setSortDir] = useState<SortDir>(initialSort?.dir ?? "desc");
   const [pageSize, setPageSize] = useState<number>(defaultPageSize);
   const [page, setPage] = useState(1);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [toolbarStuck, setToolbarStuck] = useState(false);
+  const [toolbarHeight, setToolbarHeight] = useState(0);
+  const [headMetrics, setHeadMetrics] = useState<{
+    widths: number[];
+    height: number;
+    tableWidth: number;
+    scrollLeft: number;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!stickyToolbar) return;
+    const headerHeight = () =>
+      document.querySelector(".mantine-AppShell-header")?.getBoundingClientRect().height ?? 48;
+
+    const sync = () => {
+      const toolbar = toolbarRef.current;
+      const table = tableRef.current;
+      const card = cardRef.current;
+      if (!toolbar || !table || !card) return;
+      const headerH = headerHeight();
+      const toolbarRect = toolbar.getBoundingClientRect();
+      const sample = table.tHead?.querySelectorAll("th") ?? [];
+      const bodyCells = table.tBodies[0]?.rows[0]?.cells;
+      const widths = [...(bodyCells && bodyCells.length === sample.length ? bodyCells : sample)].map(
+        (cell) => cell.getBoundingClientRect().width,
+      );
+      const viewport = card.querySelector<HTMLElement>(".mantine-ScrollArea-viewport");
+      setToolbarStuck(toolbarRect.top <= headerH + 0.5);
+      setToolbarHeight(toolbarRect.height);
+      setHeadMetrics({
+        widths,
+        height: 0,
+        tableWidth: table.getBoundingClientRect().width,
+        scrollLeft: viewport?.scrollLeft ?? 0,
+      });
+    };
+
+    sync();
+    const viewport = cardRef.current?.querySelector<HTMLElement>(".mantine-ScrollArea-viewport");
+    window.addEventListener("scroll", sync, { passive: true });
+    window.addEventListener("resize", sync);
+    viewport?.addEventListener("scroll", sync, { passive: true });
+    const observer = new ResizeObserver(sync);
+    if (toolbarRef.current) observer.observe(toolbarRef.current);
+    if (tableRef.current) observer.observe(tableRef.current);
+    return () => {
+      window.removeEventListener("scroll", sync);
+      window.removeEventListener("resize", sync);
+      viewport?.removeEventListener("scroll", sync);
+      observer.disconnect();
+    };
+  }, [stickyToolbar, columns, sortKey, sortDir, page, pageSize, data]);
 
   const sorted = useMemo(() => {
     if (!sortKey) return data;
@@ -181,9 +244,78 @@ export function DataTable<T>({
 
   return (
     <Stack gap="sm">
-      <Card withBorder padding={0} radius="md">
+      <Card
+        ref={cardRef}
+        withBorder
+        padding={0}
+        radius="md"
+        className={stickyToolbar ? "data-table-card is-sticky-toolbar" : "data-table-card"}
+        style={stickyToolbar ? ({ ["--data-table-toolbar-h" as string]: `${toolbarHeight}px` } as CSSProperties) : undefined}
+      >
+        {toolbar ? (
+          <div
+            ref={toolbarRef}
+            className={
+              stickyToolbar
+                ? `data-table-toolbar is-sticky${toolbarStuck ? " is-stuck" : ""}`
+                : "data-table-toolbar"
+            }
+          >
+            {toolbar}
+          </div>
+        ) : null}
+        {stickyToolbar && headMetrics ? (
+          <div className="data-table-head-float">
+            <div className="data-table-head-clip">
+              <Table
+                style={{
+                  width: headMetrics.tableWidth,
+                  marginLeft: -headMetrics.scrollLeft,
+                }}
+              >
+                <Table.Thead>
+                  <Table.Tr>
+                    {columns.map((col, index) => {
+                      const active = sortKey === col.key;
+                      const sortable = Boolean(col.sortValue);
+                      return (
+                        <Table.Th
+                          key={col.key}
+                          w={headMetrics.widths[index]}
+                          style={{
+                            cursor: sortable ? "pointer" : undefined,
+                            whiteSpace: "nowrap",
+                            userSelect: "none",
+                            textAlign: col.align,
+                            width: headMetrics.widths[index],
+                          }}
+                          onClick={() => toggleSort(col)}
+                        >
+                          <Group gap={4} wrap="nowrap" justify={col.align === "right" ? "flex-end" : col.align === "center" ? "center" : "flex-start"}>
+                            <span>{col.header}</span>
+                            {sortable ? (
+                              active ? (
+                                sortDir === "asc" ? (
+                                  <IconChevronUp size={14} />
+                                ) : (
+                                  <IconChevronDown size={14} />
+                                )
+                              ) : (
+                                <IconSelector size={14} style={{ opacity: 0.4 }} />
+                              )
+                            ) : null}
+                          </Group>
+                        </Table.Th>
+                      );
+                    })}
+                  </Table.Tr>
+                </Table.Thead>
+              </Table>
+            </div>
+          </div>
+        ) : null}
         <Table.ScrollContainer minWidth={minWidth}>
-          <Table striped highlightOnHover stickyHeader={stickyHeader}>
+          <Table ref={tableRef} striped highlightOnHover stickyHeader={stickyHeader}>
             <Table.Thead>
               <Table.Tr>
                 {columns.map((col) => {
@@ -226,7 +358,13 @@ export function DataTable<T>({
                   {columns.map((col) => (
                     <Table.Td
                       key={col.key}
-                      style={{ textAlign: col.align, ...col.cellStyle?.(row) }}
+                      style={{
+                        textAlign: col.align,
+                        ...(col.clip
+                          ? { maxWidth: col.width, overflow: "hidden" }
+                          : undefined),
+                        ...col.cellStyle?.(row),
+                      }}
                     >
                       {col.render(row, start + i)}
                     </Table.Td>

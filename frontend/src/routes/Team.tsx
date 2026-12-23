@@ -201,7 +201,6 @@ export function Team() {
 
   const infoQuery = useTeamInfo(teamNumber);
   const perfsQuery = useTeamPerfs(teamNumber);
-  const { data: filterOptions } = useFilterOptions();
 
   const perfs = perfsQuery.data?.team_perfs ?? [];
   const perfsByYear = useMemo(() => {
@@ -213,6 +212,7 @@ export function Team() {
   const years = useMemo(() => [...perfsByYear.keys()].sort((a, b) => b - a), [perfsByYear]);
   const selectedYear = paramYear ?? years[0] ?? CURRENT_YEAR;
   const perf = perfsByYear.get(selectedYear);
+  const { data: filterOptions } = useFilterOptions(selectedYear);
 
   const eventsQuery = useTeamEvents(teamNumber, selectedYear);
   const matchRatingsQuery = useTeamMatchRatings(teamNumber, selectedYear);
@@ -411,7 +411,7 @@ export function Team() {
   if (perfsQuery.error) return <ErrorState error={perfsQuery.error} />;
 
   const info = infoQuery.data;
-  const district = normalizeDistrictKey(info?.district_key ?? null);
+  const district = normalizeDistrictKey(perf?.district_key ?? null);
   const districtName = district
     ? filterOptions?.districts.find((d) => d.value.toUpperCase() === district)?.label ?? district
     : null;

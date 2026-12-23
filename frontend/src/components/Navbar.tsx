@@ -7,6 +7,7 @@ import {
   Divider,
   Group,
   Menu,
+  Select,
   Stack,
   Text,
   UnstyledButton,
@@ -28,6 +29,8 @@ import { SearchBar } from "./SearchBar";
 import { BRAND, userAvatar } from "../lib/assets";
 import { API_BASE } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { availableYears } from "../lib/constants";
+import { useChangeSeasonYear, useSeasonYear } from "../year/YearContext";
 
 const LINKS = [
   { to: "/teams", label: "Teams" },
@@ -42,12 +45,12 @@ const GAME_LINKS = [
   { to: "/games/predictor", label: "Match Predictor" },
 ];
 
-const MOBILE_LINKS = [...LINKS, { to: "/compare", label: "Compare" }];
+const MOBILE_LINKS = LINKS;
 
 const API_DOCS_URL = `${API_BASE}/docs`;
 
-const NAV_TEXT = "#f1f3f5";
-const NAV_HOVER = "#ffdd00";
+const NAV_TEXT = "var(--nav-text)";
+const NAV_HOVER = "var(--nav-hover)";
 
 const mobileLinkStyle: CSSProperties = {
   textDecoration: "none",
@@ -63,22 +66,8 @@ const NavMenuTrigger = forwardRef<HTMLButtonElement, { label: string; active: bo
       <UnstyledButton
         {...others}
         ref={ref}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 4,
-          fontWeight: active ? 700 : 500,
-          color: active ? NAV_HOVER : NAV_TEXT,
-          padding: "6px 10px",
-          borderRadius: 6,
-          whiteSpace: "nowrap",
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.color = NAV_HOVER;
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.color = active ? NAV_HOVER : NAV_TEXT;
-        }}
+        className="nav-link"
+        data-active={active || undefined}
       >
         {label}
         <IconChevronDown size={14} />
@@ -160,14 +149,37 @@ function ColorSchemeToggle({
 
   return (
     <ActionIcon
-      variant="default"
+      variant="subtle"
       size="lg"
+      radius="xl"
+      color="gray"
       aria-label="Toggle color scheme"
       visibleFrom={visibleFrom}
       onClick={toggle}
+      className="nav-icon"
     >
       {isDark ? <IconSun size={18} /> : <IconMoon size={18} />}
     </ActionIcon>
+  );
+}
+
+function YearSelect() {
+  const { year } = useSeasonYear();
+  const changeYear = useChangeSeasonYear();
+  return (
+    <Select
+      aria-label="Season"
+      value={String(year)}
+      data={availableYears().map((y) => ({ value: String(y), label: String(y) }))}
+      onChange={(val) => val && changeYear(Number(val))}
+      allowDeselect={false}
+      searchable
+      w={92}
+      size="sm"
+      radius="xl"
+      className="nav-year"
+      comboboxProps={{ width: 120, position: "bottom-end" }}
+    />
   );
 }
 
@@ -177,14 +189,9 @@ function UserMenu({ onNavigate }: { onNavigate: () => void }) {
 
   if (!isAuthenticated || !user) {
     return (
-      <Group gap="xs" wrap="nowrap">
-        <Button component={Link} to="/login" variant="default" size="sm" onClick={onNavigate}>
-          Login
-        </Button>
-        <Button component={Link} to="/register" size="sm" onClick={onNavigate}>
-          Register
-        </Button>
-      </Group>
+      <Button component={Link} to="/login" size="sm" radius="xl" onClick={onNavigate}>
+        Sign in
+      </Button>
     );
   }
 
@@ -253,14 +260,9 @@ function MobileAuthLinks({ onNavigate }: { onNavigate: () => void }) {
   const location = useLocation();
   if (!isAuthenticated || !user) {
     return (
-      <>
-        <NavLink to="/login" onClick={onNavigate} style={mobileLinkStyle}>
-          Login
-        </NavLink>
-        <NavLink to="/register" onClick={onNavigate} style={mobileLinkStyle}>
-          Register
-        </NavLink>
-      </>
+      <NavLink to="/login" onClick={onNavigate} style={mobileLinkStyle}>
+        Sign in
+      </NavLink>
     );
   }
   return (
@@ -297,59 +299,30 @@ interface NavbarProps {
 
 export function Navbar({ mobileOpened, onToggleMobile, onNavigate }: NavbarProps) {
   const location = useLocation();
-  const gamesActive = location.pathname.startsWith("/games");
-  const miscActive = location.pathname.startsWith("/compare");
+  const miscActive =
+    location.pathname.startsWith("/compare") ||
+    location.pathname.startsWith("/blogs") ||
+    location.pathname.startsWith("/games");
+  const [searchOpen, setSearchOpen] = useState(false);
 
   return (
-    <div style={{ height: "100%" }}>
-      <Group h="100%" px="md" justify="space-between" wrap="nowrap">
-        <Group gap="lg" wrap="nowrap">
-          <Link
-            to="/"
-            onClick={onNavigate}
-            style={{ display: "flex", alignItems: "center", height: "100%" }}
-          >
-            <img
-              src={BRAND.logo}
-              alt="Peekorobo"
-              height={44}
-              style={{ display: "block", height: 44, width: "auto" }}
-            />
+    <div className={`nav-shell${searchOpen ? " is-search-open" : ""}`}>
+      <Group h="100%" justify="space-between" wrap="nowrap" gap="sm">
+        <Group gap="sm" wrap="nowrap" className="nav-brand" style={{ minWidth: 0 }}>
+          <Link to="/" onClick={onNavigate} className="nav-logo" aria-label="Peekorobo home">
+            <img src={BRAND.logo} alt="Peekorobo" />
           </Link>
-          <Group gap={2} wrap="nowrap" visibleFrom="md">
+          <Group gap={2} wrap="nowrap" visibleFrom="md" className="nav-bubble nav-links">
             {LINKS.map((link) => (
               <NavLink
                 key={link.to}
                 to={link.to}
                 onClick={onNavigate}
-                style={({ isActive }) => ({
-                  textDecoration: "none",
-                  fontWeight: isActive ? 700 : 500,
-                  color: isActive ? NAV_HOVER : NAV_TEXT,
-                  padding: "6px 10px",
-                  borderRadius: 6,
-                  whiteSpace: "nowrap",
-                })}
-                onMouseEnter={(e) => (e.currentTarget.style.color = NAV_HOVER)}
-                onMouseLeave={(e) => {
-                  if (!e.currentTarget.classList.contains("active")) e.currentTarget.style.color = NAV_TEXT;
-                }}
+                className={({ isActive }) => `nav-link${isActive ? " is-active" : ""}`}
               >
                 {link.label}
               </NavLink>
             ))}
-            <Menu shadow="md" width={210} position="bottom-start" trigger="click">
-              <Menu.Target>
-                <NavMenuTrigger label="Games" active={gamesActive} />
-              </Menu.Target>
-              <Menu.Dropdown>
-                {GAME_LINKS.map((link) => (
-                  <Menu.Item key={link.to} component={NavLink} to={link.to} onClick={onNavigate}>
-                    {link.label}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
             <Menu shadow="md" width={210} position="bottom-start" trigger="click">
               <Menu.Target>
                 <NavMenuTrigger label="Misc" active={miscActive} />
@@ -358,45 +331,55 @@ export function Navbar({ mobileOpened, onToggleMobile, onNavigate }: NavbarProps
                 <Menu.Item component={NavLink} to="/compare" onClick={onNavigate}>
                   Compare
                 </Menu.Item>
-                <Menu.Item
-                  component="a"
-                  href={API_DOCS_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={onNavigate}
-                >
-                  API Docs
+                <Menu.Label>Games</Menu.Label>
+                {GAME_LINKS.map((link) => (
+                  <Menu.Item key={link.to} component={NavLink} to={link.to} onClick={onNavigate}>
+                    {link.label}
+                  </Menu.Item>
+                ))}
+                <Menu.Item component={NavLink} to="/blogs" onClick={onNavigate}>
+                  Blogs
                 </Menu.Item>
               </Menu.Dropdown>
             </Menu>
+            <a
+              href={API_DOCS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onNavigate}
+              className="nav-link"
+            >
+              API
+            </a>
           </Group>
         </Group>
 
-        <Group gap="sm" wrap="nowrap">
-          <div style={{ width: 260, maxWidth: "40vw" }} className="nav-search">
-            <SearchBar onNavigate={onNavigate} />
+        <Group gap="sm" wrap="nowrap" className="nav-actions">
+          <div className="nav-bubble nav-search">
+            <SearchBar
+              variant="nav"
+              onNavigate={onNavigate}
+              onFocusChange={(focused) => {
+                setSearchOpen(focused);
+                if (focused) onNavigate();
+              }}
+            />
           </div>
-          <ColorSchemeToggle visibleFrom="md" />
-          <Group visibleFrom="md" wrap="nowrap">
-            <UserMenu onNavigate={onNavigate} />
-          </Group>
-          <Burger opened={mobileOpened} onClick={onToggleMobile} hiddenFrom="md" size="sm" />
+          <div className="nav-bubble nav-year-bubble">
+            <YearSelect />
+          </div>
+          <div className="nav-bubble nav-tools">
+            <ColorSchemeToggle visibleFrom="md" />
+            <Group visibleFrom="md" wrap="nowrap">
+              <UserMenu onNavigate={onNavigate} />
+            </Group>
+            <Burger opened={mobileOpened} onClick={onToggleMobile} hiddenFrom="md" size="sm" color={NAV_TEXT} />
+          </div>
         </Group>
       </Group>
 
       <Collapse in={mobileOpened} hiddenFrom="md">
-        <Stack
-          gap="xs"
-          px="md"
-          py="md"
-          align="center"
-          style={{
-            background: "rgba(17, 17, 17, 0.72)",
-            backdropFilter: "blur(14px)",
-            WebkitBackdropFilter: "blur(14px)",
-            borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-          }}
-        >
+        <Stack gap="xs" px="md" py="md" align="center" className="nav-mobile">
           {MOBILE_LINKS.map((link) => (
             <NavLink
               key={link.to}
@@ -413,7 +396,18 @@ export function Navbar({ mobileOpened, onToggleMobile, onNavigate }: NavbarProps
               {link.label}
             </NavLink>
           ))}
-          <MobileFold label="Games" active={gamesActive}>
+          <MobileFold label="Misc" active={miscActive}>
+            <NavLink
+              to="/compare"
+              onClick={onNavigate}
+              style={({ isActive }) => ({
+                ...mobileLinkStyle,
+                fontWeight: isActive ? 700 : 500,
+                color: isActive ? NAV_HOVER : NAV_TEXT,
+              })}
+            >
+              Compare
+            </NavLink>
             {GAME_LINKS.map((link) => (
               <NavLink
                 key={link.to}
@@ -428,6 +422,17 @@ export function Navbar({ mobileOpened, onToggleMobile, onNavigate }: NavbarProps
                 {link.label}
               </NavLink>
             ))}
+            <NavLink
+              to="/blogs"
+              onClick={onNavigate}
+              style={({ isActive }) => ({
+                ...mobileLinkStyle,
+                fontWeight: isActive ? 700 : 500,
+                color: isActive ? NAV_HOVER : NAV_TEXT,
+              })}
+            >
+              Blogs
+            </NavLink>
           </MobileFold>
           <a
             href={API_DOCS_URL}
@@ -436,7 +441,7 @@ export function Navbar({ mobileOpened, onToggleMobile, onNavigate }: NavbarProps
             onClick={onNavigate}
             style={mobileLinkStyle}
           >
-            API Docs
+            API
           </a>
           <Divider my={4} w="100%" />
           <ColorSchemeToggle withLabel />

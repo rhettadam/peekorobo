@@ -3,6 +3,7 @@ from typing import List, Optional, Tuple
 from sqlalchemy import select, func, cast, DateTime
 from sqlalchemy.orm import Session
 
+from data.models.districts import TeamDistrict
 from data.models.teams import Teams
 from data.models.events import Events
 from data.models.event_teams import EventTeams
@@ -29,10 +30,14 @@ def get_map_teams(db: Session, year: int) -> MapTeamsResponse:
             Teams.city,
             Teams.state_prov,
             Teams.country,
-            Teams.district_key,
+            TeamDistrict.abbreviation,
             Teams.postal_code,
             Teams.lat,
             Teams.lng,
+        )
+        .outerjoin(
+            TeamDistrict,
+            (TeamDistrict.team_number == Teams.team_number) & (TeamDistrict.year == year),
         )
         .where(
             Teams.lat.is_not(None),

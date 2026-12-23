@@ -21,6 +21,7 @@ class TeamPerfInfo(BaseModel):
     count_country : Optional[int] = None
     count_state : Optional[int] = None
     count_district : Optional[int] = None
+    district_key : Optional[str] = None
 
 class TeamPerfRequest(BaseModel):
     year : Optional[int] = None

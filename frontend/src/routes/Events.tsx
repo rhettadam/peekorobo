@@ -16,7 +16,7 @@ import {
 } from "@mantine/core";
 import { IconArrowsSort, IconSearch } from "@tabler/icons-react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useEvents, useEventInsights } from "../api/queries";
+import { useEvents, useEventInsights, useFilterOptions } from "../api/queries";
 import { ErrorState, LoadingState, EmptyState } from "../components/StateWrappers";
 import { DataTable, type Column } from "../components/DataTable";
 import { MetricCell } from "../components/MetricCell";
@@ -24,7 +24,7 @@ import { AceLegend } from "../components/AceLegend";
 import { EventFigures, type InsightRow } from "../components/EventFigures";
 import { WebcastButton, WebcastPill } from "../components/WebcastControl";
 import { gameLogo } from "../lib/assets";
-import { availableYears, CURRENT_YEAR } from "../lib/constants";
+import { useSeasonYear } from "../year/YearContext";
 import { computePercentiles } from "../lib/epa";
 import type { EventData, EventInsightRow } from "../types/api";
 import {
@@ -32,6 +32,7 @@ import {
   eventWeekLabel,
   formatDateRange,
   locationString,
+  districtMatches,
   normalizeDistrictKey,
 } from "../lib/format";
 
@@ -147,7 +148,8 @@ const EVENT_LIST_COLUMNS: Column<EventData>[] = [
 
 export function Events() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const year = Number(searchParams.get("year")) || CURRENT_YEAR;
+  const { year: seasonYear } = useSeasonYear();
+  const year = Number(searchParams.get("year")) || seasonYear;
   const [filter, setFilter] = useState("");
   // Week/type/district filters live in the URL so a filtered view is shareable
   // (e.g. /events?year=2025&district=FIM&week=1).
@@ -173,6 +175,7 @@ export function Events() {
   };
 
   const eventsQuery = useEvents(year);
+  const { data: filterOptions } = useFilterOptions(year);
 
   useEffect(() => {
     document.title = `${year} Events - Peekorobo`;
@@ -202,20 +205,22 @@ export function Events() {
   }, [allEvents]);
 
   const districtOptions = useMemo(() => {
+    const fromSeason = (filterOptions?.districts ?? []).filter((d) => d.value !== "All");
+    if (fromSeason.length) return fromSeason;
     const districts = new Set<string>();
     for (const e of allEvents) {
       const d = normalizeDistrictKey(e.district_key ?? null);
       if (d) districts.add(d);
     }
     return [...districts].sort().map((d) => ({ value: d, label: d }));
-  }, [allEvents]);
+  }, [allEvents, filterOptions]);
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
     const list = allEvents.filter((e) => {
       if (weekFilter !== ALL && String(e.week ?? "") !== weekFilter) return false;
       if (typeFilter !== ALL && String(e.event_data.event_type ?? "") !== typeFilter) return false;
-      if (districtFilter !== ALL && normalizeDistrictKey(e.district_key ?? null) !== districtFilter) {
+      if (districtFilter !== ALL && !districtMatches(e.district_key, districtFilter, districtOptions)) {
         return false;
       }
       if (!q) return true;
@@ -240,7 +245,7 @@ export function Events() {
       return sortDir === "asc" ? cmp : -cmp;
     });
     return list;
-  }, [allEvents, filter, weekFilter, typeFilter, districtFilter, sortMode, sortDir]);
+  }, [allEvents, filter, weekFilter, typeFilter, districtFilter, districtOptions, sortMode, sortDir]);
 
   const { upcoming, ongoing } = useMemo(() => {
     const now = Date.now();
@@ -421,18 +426,10 @@ export function Events() {
             Events
           </Title>
         </Group>
-        <Select
-          label="Season"
-          value={String(year)}
-          data={availableYears().map((y) => ({ value: String(y), label: String(y) }))}
-          onChange={(val) => val && setParam({ year: val, week: null, type: null, district: null })}
-          allowDeselect={false}
-          w={120}
-        />
       </Group>
 
-      <Card withBorder padding="sm" radius="md">
-        <Group gap="sm" wrap="wrap" align="flex-end">
+      <Card withBorder padding="sm" radius="md" className="filter-bar">
+        <Group gap="sm" wrap="wrap" align="flex-end" className="filter-bar-row">
           <TextInput
             label="Search"
             placeholder="Name, key, or location"
@@ -469,7 +466,7 @@ export function Events() {
               onChange={(v) => setParam({ district: v ?? ALL })}
               allowDeselect={false}
               searchable
-              w={180}
+              w={220}
             />
           ) : null}
           <Select

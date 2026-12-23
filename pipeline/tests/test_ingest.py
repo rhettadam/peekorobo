@@ -19,9 +19,23 @@ def test_team_keys():
 
 def test_district_keys():
     assert normalize_district_key("2026fim") == "FIM"
-    assert normalize_district_key("2026tx") == "FIT"
+    assert normalize_district_key("2026tx") == "TX"
     assert normalize_district_key("2019fit") == "FIT"
     assert normalize_district_key(None) is None
+
+
+def test_district_ids_follow_tba_history():
+    from pipeline.ingest.season import district_ids
+
+    ids = district_ids(
+        [[
+            {"year": 2024, "abbreviation": "fit", "key": "2024fit"},
+            {"year": 2026, "abbreviation": "tx", "key": "2026tx"},
+        ]],
+        ["FIT", "TX"],
+    )
+    assert ids["FIT"] == "TX"
+    assert ids["TX"] == "TX"
 
 
 def test_match_row_keeps_b_teams_and_unplayed_scores():
